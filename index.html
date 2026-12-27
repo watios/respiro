@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F766E" id="meta-theme-color" />
+  <meta name="description" content="Organiza tu presupuesto personal, gastos recurrentes, cumpleaños y fechas importantes de tu familia. PWA offline-first." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Respiro" />
+  <title>Respiro — Presupuesto y Agenda Familiar</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Boot Loader -->
+  <div id="boot-loader" class="boot-loader" aria-live="polite">
+    <div class="boot-spinner"></div>
+    <p>Cargando Respiro…</p>
+  </div>
+
+  <!-- Welcome Screen (Default Start Interface) -->
+  <section id="welcome-screen" class="welcome-screen hidden" aria-label="Bienvenida a Respiro">
+    <div class="welcome-card">
+      <div class="welcome-hero">
+        <img src="./icons/icon.svg" alt="Respiro" class="welcome-logo" width="76" height="76" />
+        <div class="welcome-badge-wrap">
+          <span id="welcome-status-pill" class="welcome-pill">Prueba gratuita · 5 días activos</span>
+        </div>
+        <h1 id="welcome-title">Bienvenido a Respiro</h1>
+        <p id="welcome-subtitle" class="muted">Organiza tu presupuesto personal, pagos fijos, cumpleaños y fechas importantes de tu familia, incluso sin conexión.</p>
+      </div>
+
+      <div class="welcome-actions">
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="welcome-enter-btn">
+          <span id="welcome-enter-label">Ingresar</span>
+          <span id="welcome-days-chip" class="btn-days-chip tabular">5 días activos</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" id="welcome-license-btn">
+          Activar licencia
+        </button>
+      </div>
+
+      <div class="license-footer muted">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Todos tus datos se guardan de forma privada y local en este dispositivo.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- License Activation / Lock Screen -->
+  <section id="license-screen" class="license-screen hidden" aria-label="Activación de licencia">
+    <div class="license-card">
+      <button type="button" id="license-back-btn" class="btn-link back-link hidden">
+        ← Volver a bienvenida
+      </button>
+
+      <div class="license-brand">
+        <img src="./icons/icon.svg" alt="Respiro" class="brand-logo" width="56" height="56" />
+        <div>
+          <h1>Respiro</h1>
+          <p class="muted">Presupuesto personal y agenda familiar</p>
+        </div>
+      </div>
+
+      <div id="license-lock-notice" class="alert-banner alert-warning hidden" role="alert">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
+        <span id="license-lock-notice-text"></span>
+      </div>
+
+      <div class="license-intro">
+        <h2 id="license-screen-title">Activa tu licencia</h2>
+        <p class="muted">Ingresa tu correo vinculado y carga o pega tu archivo JSON de licencia para acceder a tus datos.</p>
+      </div>
+
+      <form id="license-form" class="form-stack" novalidate>
+        <label class="field">
+          <span>Correo electrónico vinculado</span>
+          <input type="email" id="license-email-input" placeholder="ejemplo@correo.com" autocomplete="email" inputmode="email" required />
+        </label>
+
+        <div class="field">
+          <div class="field-row-between">
+            <span>Archivo o código JSON de licencia</span>
+            <label class="btn-link file-trigger" for="license-file-input">
+              Subir .json
+              <input type="file" id="license-file-input" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="license-json-input" rows="7" spellcheck="false" placeholder='{
+  "v": 1,
+  "licenseId": "...",
+  "name": "...",
+  "email": "...",
+  "startDate": "2026-12-26",
+  "endDate": "2026-12-27",
+  "signature": "..."
+}' required></textarea>
+          <span id="license-file-name" class="field-hint hidden"></span>
+        </div>
+
+        <div id="license-error-box" class="alert-banner alert-danger hidden" role="alert">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></svg>
+          <span id="license-error-text"></span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block" id="license-submit-btn">
+          Validar y activar licencia
+        </button>
+      </form>
+
+      <div class="license-footer muted">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Tus datos y licencia se validan y guardan localmente en tu dispositivo (funciona sin conexión).</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <img src="./icons/icon.svg" alt="" class="header-logo" width="32" height="32" />
+        <div class="header-titles">
+          <h1 id="header-title">Inicio</h1>
+          <span id="header-subtitle" class="header-subtitle">Hola</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="currency-toggle-btn" class="pill-toggle" aria-label="Cambiar moneda visible">
+          USD
+        </button>
+        <button type="button" id="theme-quick-btn" class="icon-btn" aria-label="Cambiar tema claro/oscuro" title="Cambiar tema">
+          <svg class="icon" id="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+        </button>
+        <button type="button" id="alerts-btn" class="icon-btn has-badge" aria-label="Ver recordatorios y alertas" title="Recordatorios">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="alerts-badge" class="badge-dot hidden"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Scrollable Content -->
+    <main class="app-main" id="app-main">
+      <!-- PWA Install Banner -->
+      <div id="install-banner" class="banner-card hidden">
+        <div class="banner-card-info">
+          <strong>Instala Respiro</strong>
+          <span class="muted">Accede más rápido y úsala sin conexión desde tu pantalla de inicio.</span>
+        </div>
+        <div class="banner-card-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="install-banner-btn">Instalar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="install-banner-dismiss" aria-label="Cerrar aviso">✕</button>
+        </div>
+      </div>
+
+      <!-- License Expiring Soon Warning Banner -->
+      <button type="button" id="license-warning-banner" class="alert-banner alert-warning banner-clickable hidden">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
+        <span id="license-warning-text">Tu licencia está por vencer.</span>
+        <span class="banner-cta">Ver →</span>
+      </button>
+
+      <!-- VIEW: INICIO (Dashboard) -->
+      <section id="view-inicio" class="view active" aria-label="Inicio y resumen">
+        <div class="month-nav">
+          <button type="button" class="icon-btn" id="dash-prev-month" aria-label="Mes anterior">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button type="button" class="month-label-btn" id="dash-month-today" title="Ir al mes actual">
+            <span id="dash-month-label">Diciembre 2026</span>
+          </button>
+          <button type="button" class="icon-btn" id="dash-next-month" aria-label="Mes siguiente">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <!-- Balance Hero Card -->
+        <article class="hero-card">
+          <div class="hero-top">
+            <div>
+              <p class="hero-eyebrow">Disponible del mes</p>
+              <p class="hero-balance tabular" id="dash-balance">$0.00</p>
+              <p class="hero-secondary tabular" id="dash-balance-alt">≈ 0,00 Bs.</p>
+            </div>
+            <span class="hero-chip" id="dash-rate-chip">Tasa: 50,00</span>
+          </div>
+          <div class="hero-metrics">
+            <div class="metric-box income">
+              <span class="metric-label">
+                <span class="metric-arrow">↓</span> Ingresos
+              </span>
+              <strong class="tabular" id="dash-income">$0.00</strong>
+            </div>
+            <div class="metric-box expense">
+              <span class="metric-label">
+                <span class="metric-arrow">↑</span> Gastos
+              </span>
+              <strong class="tabular" id="dash-expense">$0.00</strong>
+            </div>
+          </div>
+          <div id="dash-committed-note" class="hero-note hidden"></div>
+        </article>
+
+        <!-- Optional empty state starter card -->
+        <article id="starter-card" class="card starter-card hidden">
+          <div>
+            <h3>Empieza en segundos</h3>
+            <p class="muted">Puedes registrar tu primer movimiento con el botón <strong>+</strong> o cargar datos de ejemplo para explorar la app.</p>
+          </div>
+          <div class="starter-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="load-demo-btn">Cargar ejemplos</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="dismiss-demo-btn">Empezar vacío</button>
+          </div>
+        </article>
+
+        <!-- Próximos 3 eventos / vencimientos / cumpleaños -->
+        <article class="card">
+          <div class="card-header">
+            <h2>Próximos eventos</h2>
+            <button type="button" class="btn-link" data-nav="fechas">Ver agenda</button>
+          </div>
+          <div id="dash-upcoming-list" class="stack-list"></div>
+        </article>
+
+        <!-- Presupuesto por categoría -->
+        <article class="card">
+          <div class="card-header">
+            <h2>Presupuesto mensual</h2>
+            <button type="button" class="btn-link" id="dash-edit-budgets-btn">Límites</button>
+          </div>
+          <div id="dash-budget-bars" class="budget-bars"></div>
+        </article>
+
+        <!-- Movimientos del mes -->
+        <article class="card">
+          <div class="card-header">
+            <h2>Movimientos del mes</h2>
+            <div class="mini-segmented" id="dash-tx-filter" role="tablist" aria-label="Filtrar movimientos">
+              <button type="button" class="active" data-filter="all">Todos</button>
+              <button type="button" data-filter="expense">Gastos</button>
+              <button type="button" data-filter="income">Ingresos</button>
+            </div>
+          </div>
+          <div id="dash-tx-list" class="stack-list"></div>
+        </article>
+      </section>
+
+      <!-- VIEW: CALENDARIO -->
+      <section id="view-calendario" class="view" aria-label="Calendario interactivo">
+        <div class="month-nav">
+          <button type="button" class="icon-btn" id="cal-prev-month" aria-label="Mes anterior">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button type="button" class="month-label-btn" id="cal-today-btn" title="Ir a hoy">
+            <span id="cal-month-label">Diciembre 2026</span>
+          </button>
+          <button type="button" class="icon-btn" id="cal-next-month" aria-label="Mes siguiente">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+
+        <div class="chips-scroll" id="cal-category-chips" aria-label="Filtrar por categoría"></div>
+
+        <article class="card calendar-card">
+          <div class="calendar-weekdays" aria-hidden="true">
+            <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+          </div>
+          <div id="calendar-grid" class="calendar-grid" role="grid" aria-label="Días del mes"></div>
+        </article>
+
+        <article class="card legend-card">
+          <p class="legend-title">Categorías en el calendario</p>
+          <div class="legend-grid" id="cal-legend"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Resumen del mes</h2>
+            <span class="muted tabular" id="cal-summary-count">0 registros</span>
+          </div>
+          <div class="cal-summary-grid" id="cal-summary-stats"></div>
+        </article>
+      </section>
+
+      <!-- VIEW: FECHAS (Cumpleaños y Fechas Importantes) -->
+      <section id="view-fechas" class="view" aria-label="Cumpleaños y fechas importantes">
+        <div class="fechas-toolbar">
+          <div class="segmented" id="events-kind-filter" role="tablist">
+            <button type="button" class="active" data-kind="all">Todas</button>
+            <button type="button" data-kind="birthday">Cumpleaños</button>
+            <button type="button" data-kind="important">Importantes</button>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="add-event-inline-btn">+ Fecha</button>
+        </div>
+
+        <label class="search-box">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input type="search" id="events-search-input" placeholder="Buscar persona, aniversario o cita…" />
+        </label>
+
+        <div class="summary-strip" id="events-summary-strip"></div>
+
+        <div id="events-list" class="stack-cards"></div>
+      </section>
+
+      <!-- VIEW: AJUSTES -->
+      <section id="view-ajustes" class="view" aria-label="Ajustes, licencia y respaldos">
+        <!-- Licencia -->
+        <article class="card settings-card" id="settings-license-card">
+          <div class="card-header">
+            <h2>Licencia y suscripción</h2>
+            <span id="settings-license-status" class="status-pill status-ok">Activa</span>
+          </div>
+          <div class="license-info-grid">
+            <div><span class="muted">Titular</span><strong id="lic-info-name">—</strong></div>
+            <div><span class="muted">Correo</span><strong id="lic-info-email">—</strong></div>
+            <div><span class="muted">Vigencia</span><strong id="lic-info-dates">—</strong></div>
+            <div><span class="muted">Días restantes</span><strong id="lic-info-days" class="tabular">—</strong></div>
+          </div>
+          <p class="muted micro-text" id="lic-info-id"></p>
+          <div id="settings-license-alert" class="alert-banner alert-warning hidden">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
+            <span id="settings-license-alert-text"></span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-block" id="open-renew-license-btn">
+            Renovar o cambiar licencia
+          </button>
+        </article>
+
+        <!-- Moneda y tasa de cambio -->
+        <article class="card settings-card">
+          <div class="card-header">
+            <h2>Moneda y tasa de cambio</h2>
+          </div>
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Moneda principal visible</span>
+              <select id="setting-display-currency">
+                <option value="USD">Dólares (USD)</option>
+                <option value="LOCAL">Moneda local (Bs.)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Etiqueta moneda local</span>
+              <input type="text" id="setting-local-code" maxlength="6" placeholder="Bs." />
+            </label>
+          </div>
+          <label class="field">
+            <span>Tasa de cambio (ej. tasa BCV: 1 USD = ? local)</span>
+            <input type="number" id="setting-exchange-rate" step="0.01" min="0.01" inputmode="decimal" placeholder="50.00" />
+          </label>
+          <label class="switch-row">
+            <span>Mostrar equivalente en segunda moneda</span>
+            <input type="checkbox" id="setting-show-secondary" />
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="save-currency-btn">Guardar moneda y tasa</button>
+        </article>
+
+        <!-- Presupuestos mensuales -->
+        <article class="card settings-card" id="settings-budgets-card">
+          <div class="card-header">
+            <h2>Límites de presupuesto mensual</h2>
+            <span class="muted micro-text" id="budgets-currency-hint">en USD</span>
+          </div>
+          <p class="muted micro-text">Verde &lt; 75% · Amarillo 75–99% · Rojo ≥ 100%. Deja 0 para no fijar límite.</p>
+          <div id="settings-budgets-form" class="budgets-editor"></div>
+          <button type="button" class="btn btn-primary btn-sm" id="save-budgets-btn">Guardar presupuestos</button>
+        </article>
+
+        <!-- Notificaciones móviles -->
+        <article class="card settings-card">
+          <div class="card-header">
+            <h2>Notificaciones móviles</h2>
+            <span id="notif-permission-pill" class="status-pill">Pendiente</span>
+          </div>
+          <p class="muted micro-text">Recibe alertas locales al abrir o reactivar la app sobre vencimientos, cumpleaños y tu licencia.</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="request-notif-btn">Solicitar permiso</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="test-notif-btn">Probar alerta</button>
+          </div>
+          <div class="switches-group">
+            <label class="switch-row">
+              <span>Pagos que vencen hoy o mañana</span>
+              <input type="checkbox" id="setting-notif-bills" />
+            </label>
+            <label class="switch-row">
+              <span>Cumpleaños y fechas (3 días antes y hoy)</span>
+              <input type="checkbox" id="setting-notif-events" />
+            </label>
+            <label class="switch-row">
+              <span>Aviso de vencimiento de licencia</span>
+              <input type="checkbox" id="setting-notif-license" />
+            </label>
+          </div>
+        </article>
+
+        <!-- Respaldo y restauración -->
+        <article class="card settings-card">
+          <div class="card-header">
+            <h2>Respaldo de información (JSON)</h2>
+          </div>
+          <p class="muted micro-text">Exporta todos tus movimientos, presupuestos, cumpleaños, fechas y ajustes. Por seguridad, el respaldo no incluye tu archivo de licencia.</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary btn-sm" id="export-backup-btn">Exportar respaldo</button>
+            <label class="btn btn-secondary btn-sm file-trigger" for="import-backup-input">
+              Importar respaldo
+              <input type="file" id="import-backup-input" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <p class="muted micro-text" id="last-backup-info">Aún no has exportado un respaldo desde este dispositivo.</p>
+        </article>
+
+        <!-- Apariencia -->
+        <article class="card settings-card">
+          <div class="card-header">
+            <h2>Apariencia</h2>
+          </div>
+          <div class="segmented" id="theme-selector" role="radiogroup" aria-label="Tema de la aplicación">
+            <button type="button" data-theme-choice="auto">Auto</button>
+            <button type="button" data-theme-choice="light">Claro</button>
+            <button type="button" data-theme-choice="dark">Oscuro</button>
+          </div>
+        </article>
+
+        <!-- Aplicación y datos -->
+        <article class="card settings-card">
+          <div class="card-header">
+            <h2>Aplicación offline (PWA)</h2>
+            <span id="sw-status-pill" class="status-pill">Verificando</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary btn-sm hidden" id="settings-install-btn">Instalar app</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="clear-data-btn">Borrar mis datos</button>
+          </div>
+          <p class="muted micro-text" id="ios-install-hint"></p>
+          <p class="muted micro-text">Respiro v1.0 · Almacenamiento local en IndexedDB con copia rápida.</p>
+        </article>
+      </section>
+    </main>
+
+    <!-- Floating Action Button (+) -->
+    <button type="button" id="fab-btn" class="fab" aria-label="Agregar movimiento o fecha especial">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="nav-item active" data-nav="inicio" aria-current="page">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="calendario">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Calendario</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="fechas">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-3-3.87M4 21v-2a4 4 0 0 1 3-3.87M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/><path d="M12 14v7m-4-3h8"/></svg>
+        <span>Fechas</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="ajustes">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Ajustes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- MODAL / SHEET: Quick Add -->
+  <div id="quick-add-sheet" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="quick-add-title">¿Qué deseas registrar?</h3>
+        <button type="button" class="icon-btn" data-close="quick-add-sheet" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="quick-grid">
+        <button type="button" class="quick-option" data-quick="expense">
+          <span class="quick-icon expense">↑</span>
+          <strong>Gasto</strong>
+          <small>Hogar, pareja, hijos…</small>
+        </button>
+        <button type="button" class="quick-option" data-quick="income">
+          <span class="quick-icon income">↓</span>
+          <strong>Ingreso</strong>
+          <small>Salario, extra, bono</small>
+        </button>
+        <button type="button" class="quick-option" data-quick="birthday">
+          <span class="quick-icon birthday">🎂</span>
+          <strong>Cumpleaños</strong>
+          <small>Con edad y regalo</small>
+        </button>
+        <button type="button" class="quick-option" data-quick="important">
+          <span class="quick-icon important">★</span>
+          <strong>Fecha clave</strong>
+          <small>Aniversario, cita…</small>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL / SHEET: Calendar Day Detail -->
+  <div id="day-sheet" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="day-sheet-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h3 id="day-sheet-title">Día seleccionado</h3>
+          <p class="muted micro-text" id="day-sheet-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close="day-sheet" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="day-quick-actions">
+        <button type="button" class="btn btn-secondary btn-sm" id="day-add-expense">+ Gasto</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="day-add-income">+ Ingreso</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="day-add-event">+ Fecha</button>
+      </div>
+      <div id="day-sheet-content" class="sheet-body stack-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Transaction (Add/Edit) -->
+  <div id="tx-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tx-modal-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="tx-modal-title">Nuevo movimiento</h3>
+        <button type="button" class="icon-btn" data-close="tx-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="tx-form" class="sheet-body form-stack" novalidate>
+        <input type="hidden" id="tx-id" />
+        <input type="hidden" id="tx-linked-event-id" />
+
+        <div class="segmented" id="tx-type-toggle" role="tablist">
+          <button type="button" class="active" data-tx-type="expense">Gasto</button>
+          <button type="button" data-tx-type="income">Ingreso</button>
+        </div>
+
+        <label class="field">
+          <span>Concepto</span>
+          <input type="text" id="tx-title" maxlength="80" placeholder="Ej. Mercado semanal, electricidad, sueldo…" required />
+        </label>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Monto</span>
+            <input type="number" id="tx-amount" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" required />
+          </label>
+          <label class="field">
+            <span>Moneda</span>
+            <select id="tx-currency">
+              <option value="USD">USD</option>
+              <option value="LOCAL">Bs.</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="form-grid-2">
+          <label class="field" id="tx-category-field">
+            <span>Categoría</span>
+            <select id="tx-category">
+              <option value="hogar">Hogar</option>
+              <option value="pareja">Pareja</option>
+              <option value="hijos">Hijos</option>
+              <option value="personal">Personal</option>
+              <option value="otros">Otros</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Fecha</span>
+            <input type="date" id="tx-date" required />
+          </label>
+        </div>
+
+        <label class="switch-row">
+          <span>Repetir cada mes (recurrencia)</span>
+          <input type="checkbox" id="tx-recurring" />
+        </label>
+
+        <label class="field hidden" id="tx-recurring-day-field">
+          <span>Día de pago / cobro mensual (1 al 31)</span>
+          <input type="number" id="tx-recurring-day" min="1" max="31" inputmode="numeric" />
+        </label>
+
+        <label class="field">
+          <span>Notas (opcional)</span>
+          <textarea id="tx-notes" rows="2" maxlength="240" placeholder="Detalle adicional…"></textarea>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-danger-outline hidden" id="tx-delete-btn">Eliminar</button>
+          <button type="submit" class="btn btn-primary btn-flex">Guardar movimiento</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Event (Birthday / Important Date) -->
+  <div id="event-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="event-modal-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="event-modal-title">Nueva fecha especial</h3>
+        <button type="button" class="icon-btn" data-close="event-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="event-form" class="sheet-body form-stack" novalidate>
+        <input type="hidden" id="event-id" />
+
+        <div class="segmented" id="event-kind-toggle" role="tablist">
+          <button type="button" class="active" data-event-kind="birthday">Cumpleaños</button>
+          <button type="button" data-event-kind="important">Fecha importante</button>
+        </div>
+
+        <label class="field">
+          <span id="event-title-label">Nombre de la persona</span>
+          <input type="text" id="event-title" maxlength="80" placeholder="Ej. Ana María, Aniversario, Cita pediatra…" required />
+        </label>
+
+        <label class="field">
+          <span id="event-date-label">Fecha de nacimiento</span>
+          <input type="date" id="event-date" required />
+        </label>
+
+        <label class="switch-row" id="event-annual-row">
+          <span>Repetir cada año</span>
+          <input type="checkbox" id="event-annual" checked />
+        </label>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Presupuesto regalo / celebración</span>
+            <input type="number" id="event-budget" step="0.01" min="0" inputmode="decimal" placeholder="0.00" />
+          </label>
+          <label class="field">
+            <span>Moneda</span>
+            <select id="event-currency">
+              <option value="USD">USD</option>
+              <option value="LOCAL">Bs.</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Categoría al registrar gasto</span>
+          <select id="event-budget-category">
+            <option value="pareja">Pareja</option>
+            <option value="hijos">Hijos</option>
+            <option value="hogar">Hogar</option>
+            <option value="personal">Personal</option>
+            <option value="otros" selected>Otros</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Notas (ideas de regalo, lugar, hora…)</span>
+          <textarea id="event-notes" rows="2" maxlength="240" placeholder="Opcional…"></textarea>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-danger-outline hidden" id="event-delete-btn">Eliminar</button>
+          <button type="submit" class="btn btn-primary btn-flex">Guardar fecha</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Alerts Center -->
+  <div id="alerts-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="alerts-modal-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="alerts-modal-title">Recordatorios próximos</h3>
+        <button type="button" class="icon-btn" data-close="alerts-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="alerts-modal-body" class="sheet-body stack-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Backup Import Preview -->
+  <div id="backup-preview-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="backup-preview-title">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="backup-preview-title">Vista previa del respaldo</h3>
+        <button type="button" class="icon-btn" data-close="backup-preview-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="sheet-body form-stack">
+        <p class="muted micro-text" id="backup-meta-text"></p>
+        <div class="backup-stats-grid" id="backup-stats-grid"></div>
+        <div class="alert-banner alert-info">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg>
+          <span><strong>Fusionar</strong> agrega elementos nuevos sin borrar tus datos actuales. <strong>Reemplazar</strong> restaura exactamente este respaldo (tu licencia se mantiene intacta).</span>
+        </div>
+        <div class="btn-row-equal">
+          <button type="button" class="btn btn-secondary" id="backup-merge-btn">Fusionar</button>
+          <button type="button" class="btn btn-primary" id="backup-replace-btn">Reemplazar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Renew / Change License (from Settings) -->
+  <div id="license-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="license-modal-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="license-modal-title">Renovar o cambiar licencia</h3>
+        <button type="button" class="icon-btn" data-close="license-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="renew-license-form" class="sheet-body form-stack" novalidate>
+        <label class="field">
+          <span>Correo vinculado a la nueva licencia</span>
+          <input type="email" id="renew-email-input" placeholder="ejemplo@correo.com" required />
+        </label>
+        <div class="field">
+          <div class="field-row-between">
+            <span>JSON de licencia</span>
+            <label class="btn-link file-trigger" for="renew-file-input">
+              Subir .json
+              <input type="file" id="renew-file-input" accept=".json,application/json" hidden />
+            </label>
+          </div>
+          <textarea id="renew-json-input" rows="7" spellcheck="false" placeholder="Pega aquí el JSON de tu nueva licencia…" required></textarea>
+        </div>
+        <div id="renew-error-box" class="alert-banner alert-danger hidden" role="alert">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></svg>
+          <span id="renew-error-text"></span>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Validar y actualizar licencia</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Confirm Dialog -->
+  <div id="confirm-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="dialog-card">
+      <h3 id="confirm-title">Confirmar acción</h3>
+      <p id="confirm-message" class="muted"></p>
+      <div class="btn-row-equal">
+        <button type="button" class="btn btn-secondary" id="confirm-cancel-btn">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="confirm-ok-btn">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toasts -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
