@@ -338,6 +338,10 @@
           <div class="card-header">
             <h2>Moneda y tasa de cambio</h2>
           </div>
+          <label class="field">
+            <span>País / moneda local (Latinoamérica)</span>
+            <select id="setting-local-currency"></select>
+          </label>
           <div class="form-grid-2">
             <label class="field">
               <span>Moneda principal visible</span>
@@ -347,17 +351,26 @@
               </select>
             </label>
             <label class="field">
-              <span>Etiqueta moneda local</span>
-              <input type="text" id="setting-local-code" maxlength="6" placeholder="Bs." />
+              <span>Etiqueta / símbolo</span>
+              <input type="text" id="setting-local-code" maxlength="8" placeholder="Bs." />
             </label>
           </div>
           <label class="field">
-            <span>Tasa de cambio (ej. tasa BCV: 1 USD = ? local)</span>
+            <span id="setting-rate-label">Tasa de cambio (1 USD = ? moneda local)</span>
             <input type="number" id="setting-exchange-rate" step="0.01" min="0.01" inputmode="decimal" placeholder="50.00" />
+            <span class="muted micro-text">Tasa referencial editable según la tasa oficial o diaria de tu país.</span>
           </label>
-          <label class="switch-row">
-            <span>Mostrar equivalente en segunda moneda</span>
-            <input type="checkbox" id="setting-show-secondary" />
+          <label class="field">
+            <span>Segunda moneda visible</span>
+            <select id="setting-secondary-currency">
+              <option value="NONE">Ninguna</option>
+              <option value="AUTO">Automática (USD ↔ Local)</option>
+              <option value="USD">USD</option>
+              <option value="VES">Bs. (Venezolano)</option>
+              <option value="ARS">ARS (Argentino)</option>
+              <option value="BRL">BRL (Brasileño)</option>
+              <option value="MXN">MXN (Mexicano)</option>
+            </select>
           </label>
           <button type="button" class="btn btn-primary btn-sm" id="save-currency-btn">Guardar moneda y tasa</button>
         </article>

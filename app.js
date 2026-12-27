@@ -69,10 +69,37 @@
 
   const WEEKDAYS_ES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
+  const LATAM_CURRENCIES = [
+    { code: 'VES', name: 'Bolívar venezolano',  country: 'Venezuela',                       symbol: 'Bs.', locale: 'es-VE', defaultRate: 50,    decimals: 2 },
+    { code: 'ARS', name: 'Peso argentino',      country: 'Argentina',                       symbol: 'ARS', locale: 'es-AR', defaultRate: 1000,  decimals: 2 },
+    { code: 'BOB', name: 'Boliviano',           country: 'Bolivia',                         symbol: 'Bs',  locale: 'es-BO', defaultRate: 6.91,  decimals: 2 },
+    { code: 'BRL', name: 'Real brasileño',      country: 'Brasil',                          symbol: 'R$',  locale: 'pt-BR', defaultRate: 5.8,   decimals: 2 },
+    { code: 'CLP', name: 'Peso chileno',        country: 'Chile',                           symbol: 'CLP', locale: 'es-CL', defaultRate: 970,   decimals: 0 },
+    { code: 'COP', name: 'Peso colombiano',     country: 'Colombia',                        symbol: 'COP', locale: 'es-CO', defaultRate: 4200,  decimals: 0 },
+    { code: 'CRC', name: 'Colón costarricense', country: 'Costa Rica',                      symbol: '₡',   locale: 'es-CR', defaultRate: 510,   decimals: 2 },
+    { code: 'CUP', name: 'Peso cubano',         country: 'Cuba',                            symbol: 'CUP', locale: 'es-CU', defaultRate: 24,    decimals: 2 },
+    { code: 'DOP', name: 'Peso dominicano',     country: 'Rep. Dominicana',                 symbol: 'RD$', locale: 'es-DO', defaultRate: 60,    decimals: 2 },
+    { code: 'GTQ', name: 'Quetzal',             country: 'Guatemala',                       symbol: 'Q',   locale: 'es-GT', defaultRate: 7.75,  decimals: 2 },
+    { code: 'HNL', name: 'Lempira',             country: 'Honduras',                        symbol: 'L',   locale: 'es-HN', defaultRate: 25.3,  decimals: 2 },
+    { code: 'HTG', name: 'Gourde haitiano',     country: 'Haití',                           symbol: 'G',   locale: 'fr-HT', defaultRate: 131,   decimals: 2 },
+    { code: 'MXN', name: 'Peso mexicano',       country: 'México',                          symbol: 'MX$', locale: 'es-MX', defaultRate: 20,    decimals: 2 },
+    { code: 'NIO', name: 'Córdoba',             country: 'Nicaragua',                       symbol: 'C$',  locale: 'es-NI', defaultRate: 36.8,  decimals: 2 },
+    { code: 'PAB', name: 'Balboa',              country: 'Panamá',                          symbol: 'B/.', locale: 'es-PA', defaultRate: 1,     decimals: 2 },
+    { code: 'PEN', name: 'Sol peruano',         country: 'Perú',                            symbol: 'S/',  locale: 'es-PE', defaultRate: 3.75,  decimals: 2 },
+    { code: 'PYG', name: 'Guaraní',             country: 'Paraguay',                        symbol: '₲',   locale: 'es-PY', defaultRate: 7800,  decimals: 0 },
+    { code: 'UYU', name: 'Peso uruguayo',       country: 'Uruguay',                         symbol: '$U',  locale: 'es-UY', defaultRate: 43,    decimals: 2 },
+    { code: 'USD', name: 'Dólar estadounidense',country: 'EE. UU. / EC / SV / PA / PR',     symbol: '$',   locale: 'en-US', defaultRate: 1,     decimals: 2 }
+  ];
+
+  const LATAM_CURRENCY_MAP = Object.fromEntries(LATAM_CURRENCIES.map((c) => [c.code, c]));
+
   const DEFAULT_SETTINGS = {
-    displayCurrency: 'USD', // 'USD' | 'LOCAL'
-    localCode: 'Bs.',
-    exchangeRate: 50,
+    displayCurrency: 'USD', // Código ISO visible (compat: 'LOCAL' se normaliza a localCurrency)
+    secondaryCurrency: 'AUTO', // 'AUTO' | 'NONE' | código ISO de LATAM_CURRENCIES
+    localCurrency: 'VES',   // ISO code de LATAM_CURRENCIES
+    localCode: 'Bs.',       // Símbolo/etiqueta editable de la moneda local
+    exchangeRate: 50,       // Tasa de la moneda local (1 USD = exchangeRate)
+    currencyRates: {},      // Tasas personalizadas por código ISO { MXN: 20, ... }
     showSecondary: true,
     theme: 'light',         // 'light' por defecto ('auto' | 'light' | 'dark')
     notifBills: true,
@@ -103,6 +130,8 @@
     events: [],
     budgets: { ...DEFAULT_BUDGETS },
     settings: { ...DEFAULT_SETTINGS },
+    currencyFormLocal: null,
+    currencyDraftRates: null,
     notifiedKeys: {},
     activeTab: 'inicio',
     currentMonth: { year: new Date().getFullYear(), month: new Date().getMonth() }, // 0-indexed month
@@ -202,33 +231,244 @@
     return `id-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
   }
 
+  function getLocalCurrencyInfo() {
+    return LATAM_CURRENCY_MAP[state.settings.localCurrency] || LATAM_CURRENCY_MAP.VES;
+  }
+
+  function isValidCurrencyCode(code) {
+    return Boolean(code && Object.prototype.hasOwnProperty.call(LATAM_CURRENCY_MAP, code));
+  }
+
+  function normalizeCurrencyCode(code, fallback = 'USD') {
+    if (code === 'LOCAL') return getLocalCurrencyInfo().code;
+    if (isValidCurrencyCode(code)) return code;
+    if (isValidCurrencyCode(fallback)) return fallback;
+    return 'USD';
+  }
+
+  function getCurrencyInfo(code) {
+    return LATAM_CURRENCY_MAP[normalizeCurrencyCode(code, 'USD')] || LATAM_CURRENCY_MAP.USD;
+  }
+
+  function getDisplayCurrencyCode() {
+    return normalizeCurrencyCode(state.settings.displayCurrency, 'USD');
+  }
+
+  function getDefaultSecondaryCurrencyCode(primaryCode = getDisplayCurrencyCode()) {
+    if (primaryCode !== 'USD') return 'USD';
+    const localCode = getLocalCurrencyInfo().code;
+    return localCode !== 'USD' ? localCode : null;
+  }
+
+  function getSecondaryCurrencyCode() {
+    const raw = state.settings.secondaryCurrency;
+    const primaryCode = getDisplayCurrencyCode();
+    if (raw === 'NONE') return null;
+    if (!raw || raw === 'AUTO') {
+      const fallback = getDefaultSecondaryCurrencyCode(primaryCode);
+      return fallback && fallback !== primaryCode ? fallback : null;
+    }
+    if (!isValidCurrencyCode(raw)) {
+      const fallback = getDefaultSecondaryCurrencyCode(primaryCode);
+      return fallback && fallback !== primaryCode ? fallback : null;
+    }
+    return raw !== primaryCode ? raw : null;
+  }
+
+  function getRateForCurrency(code) {
+    const resolved = normalizeCurrencyCode(code, 'USD');
+    if (resolved === 'USD') return 1;
+    if (resolved === getLocalCurrencyInfo().code) {
+      const localRate = Number(state.settings.exchangeRate);
+      if (Number.isFinite(localRate) && localRate > 0) return localRate;
+    }
+    const rates = state.settings.currencyRates;
+    if (rates && typeof rates === 'object') {
+      const custom = Number(rates[resolved]);
+      if (Number.isFinite(custom) && custom > 0) return custom;
+    }
+    const info = LATAM_CURRENCY_MAP[resolved];
+    return info ? Math.max(0.0001, Number(info.defaultRate) || 1) : 1;
+  }
+
   function toUsdBase(amount, currency, rate) {
     const num = Number(amount) || 0;
-    const r = Math.max(0.0001, Number(rate) || 1);
-    return currency === 'LOCAL' ? num / r : num;
+    const resolved = normalizeCurrencyCode(currency, 'USD');
+    if (resolved === 'USD') return num;
+    const r = Number.isFinite(Number(rate)) && Number(rate) > 0
+      ? Number(rate)
+      : getRateForCurrency(resolved);
+    return num / r;
   }
 
-  function convertFromUsd(usdAmount, targetCurrency) {
+  function convertFromUsd(usdAmount, targetCurrency = null) {
     const num = Number(usdAmount) || 0;
-    const r = Math.max(0.0001, Number(state.settings.exchangeRate) || 1);
-    return targetCurrency === 'LOCAL' ? num * r : num;
+    const code = targetCurrency ? normalizeCurrencyCode(targetCurrency, 'USD') : getDisplayCurrencyCode();
+    if (code === 'USD') return num;
+    return num * getRateForCurrency(code);
   }
 
-  function formatMoney(usdAmount, currency = state.settings.displayCurrency) {
-    const val = convertFromUsd(usdAmount, currency);
+  function getCurrencyButtonLabel(currency = null) {
+    const code = currency ? normalizeCurrencyCode(currency, 'USD') : getDisplayCurrencyCode();
+    if (code === 'USD') return 'USD';
+    const info = LATAM_CURRENCY_MAP[code] || LATAM_CURRENCY_MAP.USD;
+    if (code === getLocalCurrencyInfo().code) {
+      return String(state.settings.localCode || '').trim() || info.symbol;
+    }
+    return code;
+  }
+
+  function formatCurrencyValue(amount, currency = null) {
+    const code = currency ? normalizeCurrencyCode(currency, 'USD') : getDisplayCurrencyCode();
+    const info = LATAM_CURRENCY_MAP[code] || LATAM_CURRENCY_MAP.USD;
+    const val = Number(amount) || 0;
     const abs = Math.abs(val);
     const sign = val < -0.004 ? '-' : '';
-    if (currency === 'LOCAL') {
-      const formatted = abs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      return `${sign}${formatted} ${state.settings.localCode || 'Bs.'}`;
+    if (code === 'USD') {
+      const formatted = abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return `${sign}$${formatted}`;
     }
-    const formatted = abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `${sign}$${formatted}`;
+    const isLocal = code === getLocalCurrencyInfo().code;
+    const label = isLocal
+      ? (String(state.settings.localCode || '').trim() || info.symbol)
+      : info.symbol;
+    const decimals = info.decimals ?? 2;
+    const formatted = abs.toLocaleString(info.locale || 'es-VE', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+    return `${sign}${formatted} ${label}`;
+  }
+
+  function formatMoney(usdAmount, currency = null) {
+    const code = currency ? normalizeCurrencyCode(currency, 'USD') : getDisplayCurrencyCode();
+    return formatCurrencyValue(convertFromUsd(usdAmount, code), code);
   }
 
   function formatAltMoney(usdAmount) {
-    const alt = state.settings.displayCurrency === 'USD' ? 'LOCAL' : 'USD';
+    const alt = getSecondaryCurrencyCode();
+    if (!alt) return '';
     return `≈ ${formatMoney(usdAmount, alt)}`;
+  }
+
+  function buildEffectiveRates() {
+    const rates = {};
+    for (const c of LATAM_CURRENCIES) {
+      if (c.code === 'USD') continue;
+      rates[c.code] = Number(getRateForCurrency(c.code).toFixed(6));
+    }
+    return rates;
+  }
+
+  function populateLocalCurrencySelect() {
+    const sel = document.getElementById('setting-local-currency');
+    if (!sel) return;
+    sel.innerHTML = LATAM_CURRENCIES.map((c) =>
+      `<option value="${c.code}">${c.code} — ${escapeHtml(c.name)} (${escapeHtml(c.country)})</option>`
+    ).join('');
+  }
+
+  function populateCurrencySelect(selectId, includeNone = false) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const localInfo = getLocalCurrencyInfo();
+    const ordered = [
+      ...LATAM_CURRENCIES.filter((c) => c.code === 'USD'),
+      ...LATAM_CURRENCIES.filter((c) => c.code !== 'USD' && c.code === localInfo.code),
+      ...LATAM_CURRENCIES.filter((c) => c.code !== 'USD' && c.code !== localInfo.code)
+    ];
+    const options = [];
+    if (includeNone) options.push('<option value="NONE">Sin segunda moneda</option>');
+    for (const c of ordered) {
+      const isLocal = c.code === localInfo.code && c.code !== 'USD';
+      const symbolText = isLocal ? (state.settings.localCode || c.symbol) : c.symbol;
+      options.push(`<option value="${c.code}">${escapeHtml(c.code)} · ${escapeHtml(c.name)} (${escapeHtml(symbolText)})</option>`);
+    }
+    sel.innerHTML = options.join('');
+  }
+
+  function populateEntryCurrencySelect(selectId) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const previousValue = sel.value;
+    const localInfo = getLocalCurrencyInfo();
+    const localLabel = state.settings.localCode || localInfo.symbol;
+    const localOption = localInfo.code !== 'USD'
+      ? `<option value="${localInfo.code}">${escapeHtml(localInfo.code)} · ${escapeHtml(localInfo.name)} (${escapeHtml(localLabel)})</option>`
+      : '';
+    const others = LATAM_CURRENCIES.filter((c) => c.code !== 'USD' && c.code !== localInfo.code);
+    sel.innerHTML = `
+      <option value="USD">USD · Dólar estadounidense ($)</option>
+      ${localOption}
+      <optgroup label="Otras monedas de Latinoamérica">
+        ${others.map((c) => `<option value="${c.code}">${escapeHtml(c.code)} · ${escapeHtml(c.name)} (${escapeHtml(c.symbol)})</option>`).join('')}
+      </optgroup>
+    `;
+    if (previousValue) {
+      const resolved = normalizeCurrencyCode(previousValue, 'USD');
+      if (Array.from(sel.options).some((option) => option.value === resolved)) {
+        sel.value = resolved;
+      }
+    }
+  }
+
+  function renderCurrencyRatesList(localCode, ratesSnapshot = null) {
+    const el = document.getElementById('currency-rates-list');
+    if (!el) return;
+    const localInfo = LATAM_CURRENCY_MAP[localCode] || getLocalCurrencyInfo();
+    const snapshot = ratesSnapshot || state.currencyDraftRates || buildEffectiveRates();
+    const others = LATAM_CURRENCIES.filter((c) => c.code !== 'USD' && c.code !== localInfo.code);
+    if (others.length === 0) {
+      el.innerHTML = '<span class="muted micro-text">No hay otras monedas para configurar.</span>';
+      return;
+    }
+    el.innerHTML = others.map((c) => {
+      const savedRate = Number(snapshot[c.code]);
+      const rate = Number.isFinite(savedRate) && savedRate > 0 ? savedRate : getRateForCurrency(c.code);
+      return `
+        <label class="rate-row" for="rate-input-${c.code}">
+          <span class="rate-currency">
+            <strong>${escapeHtml(c.code)}</strong>
+            <small>${escapeHtml(c.name)}</small>
+          </span>
+          <span class="rate-input-wrap">
+            <span class="muted micro-text">1 USD =</span>
+            <input type="number" id="rate-input-${c.code}" data-rate-currency="${c.code}" step="0.0001" min="0.0001" inputmode="decimal" value="${Number(rate.toFixed(4))}" aria-label="Tasa de cambio de ${escapeHtml(c.code)}" />
+          </span>
+        </label>`;
+    }).join('');
+  }
+
+  function collectCurrencyRatesDraft(localCode) {
+    const draft = buildEffectiveRates();
+    if (state.currencyDraftRates && typeof state.currencyDraftRates === 'object') {
+      for (const [code, rawVal] of Object.entries(state.currencyDraftRates)) {
+        const val = Number(rawVal);
+        if (isValidCurrencyCode(code) && code !== 'USD' && Number.isFinite(val) && val > 0) {
+          draft[code] = val;
+        }
+      }
+    }
+    const localRateInput = document.getElementById('setting-exchange-rate');
+    if (localCode && localCode !== 'USD' && localRateInput) {
+      const localVal = Number(localRateInput.value);
+      if (Number.isFinite(localVal) && localVal > 0) draft[localCode] = localVal;
+    }
+    document.querySelectorAll('#currency-rates-list [data-rate-currency]').forEach((input) => {
+      const code = input.dataset.rateCurrency;
+      const val = Number(input.value);
+      if (isValidCurrencyCode(code) && code !== 'USD' && Number.isFinite(val) && val > 0) {
+        draft[code] = val;
+      }
+    });
+    return draft;
+  }
+
+  function syncCurrencyOptionLabels() {
+    populateCurrencySelect('setting-display-currency', false);
+    populateCurrencySelect('setting-secondary-currency', true);
+    populateEntryCurrencySelect('tx-currency');
+    populateEntryCurrencySelect('event-currency');
   }
 
   /* ------------------------------------------------------------------------
@@ -1096,8 +1336,14 @@
       ? `Hola, ${state.license.name}`
       : (isTrial ? `Prueba gratuita · ${formatActiveDaysText(state.licenseStatus.remainingDays)}` : 'Presupuesto y agenda');
     document.getElementById('header-subtitle').textContent = name;
-    document.getElementById('currency-toggle-btn').textContent =
-      state.settings.displayCurrency === 'USD' ? 'USD' : (state.settings.localCode || 'Bs.');
+    const primaryCode = getDisplayCurrencyCode();
+    const secondaryCode = getSecondaryCurrencyCode();
+    const toggleBtn = document.getElementById('currency-toggle-btn');
+    toggleBtn.textContent = getCurrencyButtonLabel(primaryCode);
+    toggleBtn.title = secondaryCode
+      ? `Cambiar moneda visible a ${getCurrencyButtonLabel(secondaryCode)}`
+      : `Moneda visible: ${primaryCode}`;
+    toggleBtn.setAttribute('aria-label', `Cambiar moneda visible (actual: ${primaryCode})`);
 
     // Banner licencia o prueba por vencer
     const warnBanner = document.getElementById('license-warning-banner');
@@ -1147,11 +1393,21 @@
     document.getElementById('dash-expense').textContent = formatMoney(totalExpenseUsd);
 
     const altEl = document.getElementById('dash-balance-alt');
-    altEl.classList.toggle('hidden', !state.settings.showSecondary);
-    altEl.textContent = formatAltMoney(balanceUsd);
+    const primaryCode = getDisplayCurrencyCode();
+    const secondaryCode = getSecondaryCurrencyCode();
+    const showAlt = Boolean(state.settings.showSecondary) && Boolean(secondaryCode) && secondaryCode !== primaryCode;
+    altEl.classList.toggle('hidden', !showAlt);
+    altEl.textContent = showAlt ? formatAltMoney(balanceUsd) : '';
 
-    document.getElementById('dash-rate-chip').textContent =
-      `1 USD = ${Number(state.settings.exchangeRate || 1).toLocaleString('es-VE', { maximumFractionDigits: 2 })} ${state.settings.localCode || 'Bs.'}`;
+    const primaryInfo = getCurrencyInfo(primaryCode);
+    const rateChip = document.getElementById('dash-rate-chip');
+    if (primaryCode === 'USD') {
+      rateChip.textContent = 'Moneda: USD';
+    } else {
+      const primaryRate = getRateForCurrency(primaryCode);
+      const primaryLabel = getCurrencyButtonLabel(primaryCode);
+      rateChip.textContent = `1 USD = ${Number(primaryRate).toLocaleString(primaryInfo.locale || 'es-VE', { maximumFractionDigits: 2 })} ${primaryLabel}`;
+    }
 
     const committedEl = document.getElementById('dash-committed-note');
     if (pendingGiftBudgetUsd > 0) {
@@ -1256,8 +1512,13 @@
           : `<span class="tag tag-soon">Pendiente</span>`);
       }
     }
-    const altHtml = state.settings.showSecondary
-      ? `<span class="item-alt tabular">${formatAltMoney(tx.amountUsd)}</span>`
+    const altText = state.settings.showSecondary ? formatAltMoney(tx.amountUsd) : '';
+    const altHtml = altText ? `<span class="item-alt tabular">${altText}</span>` : '';
+    const origCode = tx.origCurrency ? normalizeCurrencyCode(tx.origCurrency, getDisplayCurrencyCode()) : null;
+    const origAmountNum = Number(tx.origAmount);
+    const showOrigTag = Boolean(origCode && origAmountNum > 0 && origCode !== getDisplayCurrencyCode());
+    const origTag = showOrigTag
+      ? `<span class="tag">Orig · ${escapeHtml(formatCurrencyValue(origAmountNum, origCode))}</span>`
       : '';
 
     const paidActionBtn = showPaidButton && tx.isRecurringOccurrence && !isIncome
@@ -1272,6 +1533,7 @@
           <span class="item-sub">
             <span>${isIncome ? 'Ingreso' : cat.label}</span> · <span>${formatShortDate(tx.occurrenceDate)}</span>
             ${badges.join('')}
+            ${origTag}
           </span>
           ${paidActionBtn ? `<div class="day-item-actions">${paidActionBtn}</div>` : ''}
         </div>
@@ -1596,21 +1858,34 @@
       alertBox.classList.remove('hidden');
     }
 
-    // Moneda y tasa
-    document.getElementById('setting-display-currency').value = state.settings.displayCurrency;
-    document.getElementById('setting-local-code').value = state.settings.localCode || 'Bs.';
-    document.getElementById('setting-exchange-rate').value = state.settings.exchangeRate;
+    // Monedas y tasas (todas las monedas de Latinoamérica)
+    populateLocalCurrencySelect();
+    syncCurrencyOptionLabels();
+    const localInfo = getLocalCurrencyInfo();
+    const displayCode = getDisplayCurrencyCode();
+    const secondaryCode = getSecondaryCurrencyCode();
+    const localLabel = state.settings.localCode || localInfo.symbol;
+    document.getElementById('setting-local-currency').value = localInfo.code;
+    document.getElementById('setting-display-currency').value = displayCode;
+    document.getElementById('setting-secondary-currency').value = secondaryCode || 'NONE';
+    document.getElementById('setting-local-code').value = localLabel;
+    const localRateInput = document.getElementById('setting-exchange-rate');
+    localRateInput.value = Number(getRateForCurrency(localInfo.code).toFixed(4));
+    localRateInput.disabled = localInfo.code === 'USD';
+    const rateLabel = document.getElementById('setting-rate-label');
+    if (rateLabel) {
+      rateLabel.textContent = localInfo.code === 'USD'
+        ? 'Tasa de cambio (USD = 1)'
+        : `Tasa de cambio (1 USD = ? ${localLabel})`;
+    }
     document.getElementById('setting-show-secondary').checked = Boolean(state.settings.showSecondary);
-
-    // Actualizar etiqueta de opción local en selects
-    const localOptText = `Moneda local (${state.settings.localCode || 'Bs.'})`;
-    document.querySelector('#setting-display-currency option[value="LOCAL"]').textContent = localOptText;
-    document.querySelector('#tx-currency option[value="LOCAL"]').textContent = state.settings.localCode || 'Bs.';
-    document.querySelector('#event-currency option[value="LOCAL"]').textContent = state.settings.localCode || 'Bs.';
+    state.currencyFormLocal = localInfo.code;
+    state.currencyDraftRates = buildEffectiveRates();
+    renderCurrencyRatesList(localInfo.code, state.currencyDraftRates);
 
     // Presupuestos mensuales (en moneda activa para comodidad del usuario)
-    const activeCur = state.settings.displayCurrency;
-    const activeCode = activeCur === 'USD' ? 'USD' : (state.settings.localCode || 'Bs.');
+    const activeCur = displayCode;
+    const activeCode = getCurrencyButtonLabel(activeCur);
     document.getElementById('budgets-currency-hint').textContent = `en ${activeCode}`;
     document.getElementById('settings-budgets-form').innerHTML = Object.values(CATEGORIES).map((cat) => {
       const valDisplay = convertFromUsd(state.budgets[cat.id] || 0, activeCur);
@@ -1692,7 +1967,7 @@
     document.getElementById('tx-form').reset();
     document.getElementById('tx-id').value = tx ? tx.id : '';
     document.getElementById('tx-linked-event-id').value = (tx && tx.linkedEventId) || (prefill && prefill.linkedEventId) || '';
-    document.querySelector('#tx-currency option[value="LOCAL"]').textContent = state.settings.localCode || 'Bs.';
+    populateEntryCurrencySelect('tx-currency');
 
     const type = tx ? tx.type : defaultType;
     setTxTypeUI(type);
@@ -1700,10 +1975,13 @@
     document.getElementById('tx-modal-title').textContent = tx ? 'Editar movimiento' : (type === 'income' ? 'Nuevo ingreso' : 'Nuevo gasto');
     document.getElementById('tx-delete-btn').classList.toggle('hidden', !tx);
 
+    const displayCode = getDisplayCurrencyCode();
     if (tx) {
       document.getElementById('tx-title').value = tx.title || '';
-      const useCur = tx.origCurrency || state.settings.displayCurrency;
-      const showAmt = tx.origCurrency === useCur && tx.origAmount ? tx.origAmount : convertFromUsd(tx.amountUsd, useCur);
+      const useCur = tx.origCurrency ? normalizeCurrencyCode(tx.origCurrency, displayCode) : displayCode;
+      const origAmountNum = Number(tx.origAmount);
+      const hasOrigAmount = Boolean(tx.origCurrency) && Number.isFinite(origAmountNum) && origAmountNum > 0;
+      const showAmt = hasOrigAmount ? origAmountNum : convertFromUsd(tx.amountUsd, useCur);
       document.getElementById('tx-amount').value = Number(showAmt.toFixed(2));
       document.getElementById('tx-currency').value = useCur;
       document.getElementById('tx-category').value = tx.category || 'hogar';
@@ -1715,13 +1993,19 @@
     } else {
       const targetDate = defaultDate || getTodayLocalStr();
       document.getElementById('tx-date').value = targetDate;
-      document.getElementById('tx-currency').value = state.settings.displayCurrency;
+      document.getElementById('tx-currency').value = displayCode;
       document.getElementById('tx-recurring-day').value = parseDateStr(targetDate)?.day || 1;
       document.getElementById('tx-recurring-day-field').classList.add('hidden');
       if (prefill) {
         if (prefill.title) document.getElementById('tx-title').value = prefill.title;
-        if (prefill.amountUsd) {
-          document.getElementById('tx-amount').value = Number(convertFromUsd(prefill.amountUsd, state.settings.displayCurrency).toFixed(2));
+        const prefillCur = prefill.currency ? normalizeCurrencyCode(prefill.currency, displayCode) : displayCode;
+        const prefillAmount = Number(prefill.amount);
+        if (prefill.amount && Number.isFinite(prefillAmount) && prefillAmount > 0) {
+          document.getElementById('tx-currency').value = prefillCur;
+          document.getElementById('tx-amount').value = Number(prefillAmount.toFixed(2));
+        } else if (prefill.amountUsd) {
+          document.getElementById('tx-currency').value = prefillCur;
+          document.getElementById('tx-amount').value = Number(convertFromUsd(prefill.amountUsd, prefillCur).toFixed(2));
         }
         if (prefill.category) document.getElementById('tx-category').value = prefill.category;
         if (prefill.notes) document.getElementById('tx-notes').value = prefill.notes;
@@ -1737,7 +2021,7 @@
     const type = getSelectedTxType();
     const title = document.getElementById('tx-title').value.trim();
     const amountRaw = Number(document.getElementById('tx-amount').value);
-    const currency = document.getElementById('tx-currency').value;
+    const currency = normalizeCurrencyCode(document.getElementById('tx-currency').value, getDisplayCurrencyCode());
     const category = type === 'income' ? 'ingreso' : document.getElementById('tx-category').value;
     const date = document.getElementById('tx-date').value;
     const recurring = document.getElementById('tx-recurring').checked;
@@ -1759,7 +2043,7 @@
     }
 
     const existing = state.transactions.find((t) => t.id === id);
-    const rate = Number(state.settings.exchangeRate) || 1;
+    const rate = getRateForCurrency(currency);
     const amountUsd = Number(toUsdBase(amountRaw, currency, rate).toFixed(6));
 
     const record = {
@@ -1817,20 +2101,23 @@
   function openEventModal(ev = null, defaultKind = 'birthday', defaultDate = null) {
     document.getElementById('event-form').reset();
     document.getElementById('event-id').value = ev ? ev.id : '';
-    document.querySelector('#event-currency option[value="LOCAL"]').textContent = state.settings.localCode || 'Bs.';
+    populateEntryCurrencySelect('event-currency');
 
     const kind = ev ? ev.kind : defaultKind;
     setEventKindUI(kind);
     document.getElementById('event-modal-title').textContent = ev ? 'Editar fecha especial' : (kind === 'birthday' ? 'Nuevo cumpleaños' : 'Nueva fecha importante');
     document.getElementById('event-delete-btn').classList.toggle('hidden', !ev);
 
+    const displayCode = getDisplayCurrencyCode();
     if (ev) {
       document.getElementById('event-title').value = ev.title || '';
       document.getElementById('event-date').value = ev.date || getTodayLocalStr();
       document.getElementById('event-annual').checked = ev.kind === 'birthday' ? true : Boolean(ev.annual);
-      const useCur = ev.origCurrency || state.settings.displayCurrency;
+      const useCur = ev.origCurrency ? normalizeCurrencyCode(ev.origCurrency, displayCode) : displayCode;
+      const origBudgetNum = Number(ev.origBudget);
+      const hasOrigBudget = Boolean(ev.origCurrency) && Number.isFinite(origBudgetNum) && origBudgetNum > 0;
       const showBudget = Number(ev.estimatedBudgetUsd) > 0
-        ? (ev.origCurrency === useCur && ev.origBudget ? ev.origBudget : convertFromUsd(ev.estimatedBudgetUsd, useCur))
+        ? (hasOrigBudget ? origBudgetNum : convertFromUsd(ev.estimatedBudgetUsd, useCur))
         : 0;
       document.getElementById('event-budget').value = showBudget > 0 ? Number(showBudget.toFixed(2)) : '';
       document.getElementById('event-currency').value = useCur;
@@ -1839,7 +2126,7 @@
     } else {
       document.getElementById('event-date').value = defaultDate || getTodayLocalStr();
       document.getElementById('event-annual').checked = true;
-      document.getElementById('event-currency').value = state.settings.displayCurrency;
+      document.getElementById('event-currency').value = displayCode;
       document.getElementById('event-budget-category').value = defaultKind === 'birthday' ? 'pareja' : 'hogar';
     }
 
@@ -1854,7 +2141,7 @@
     const date = document.getElementById('event-date').value;
     const annual = kind === 'birthday' ? true : document.getElementById('event-annual').checked;
     const budgetRaw = Number(document.getElementById('event-budget').value) || 0;
-    const currency = document.getElementById('event-currency').value;
+    const currency = normalizeCurrencyCode(document.getElementById('event-currency').value, getDisplayCurrencyCode());
     const budgetCategory = document.getElementById('event-budget-category').value;
     const notes = document.getElementById('event-notes').value.trim();
 
@@ -1868,7 +2155,7 @@
     }
 
     const existing = state.events.find((ev) => ev.id === id);
-    const rate = Number(state.settings.exchangeRate) || 1;
+    const rate = getRateForCurrency(currency);
     const estimatedBudgetUsd = budgetRaw > 0 ? Number(toUsdBase(budgetRaw, currency, rate).toFixed(6)) : 0;
 
     const record = {
@@ -1984,6 +2271,7 @@
       state.budgets = { ...DEFAULT_BUDGETS, ...(data.budgets || {}) };
       if (data.settings && typeof data.settings === 'object') {
         state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+        normalizeCurrencySettings();
       }
 
       for (const tx of state.transactions) await db.put('transactions', tx);
@@ -2051,13 +2339,13 @@
 
     const demoBudgets = { hogar: 450, pareja: 120, hijos: 180, personal: 80, otros: 60 };
     const demoTxs = [
-      { id: generateId(), type: 'income',  title: 'Salario mensual',         amountUsd: 1200, origAmount: 1200, origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'ingreso', date: toDateStr(y, m, 1), recurring: true, recurringDay: 1, paidMonths: [monthKeyOf(y, m)], notes: 'Nómina principal', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Alquiler / Condominio',   amountUsd: 260,  origAmount: 260,  origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'hogar',   date: toDateStr(y, m, Math.min(28, todayP.day + 1)), recurring: true, recurringDay: Math.min(28, todayP.day + 1), paidMonths: [], notes: 'Pago fijo mensual', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Mercado semanal',         amountUsd: 118,  origAmount: 118,  origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'hogar',   date: addDays(-2), recurring: false, recurringDay: null, paidMonths: [], notes: 'Frutas, verduras y despensa', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Cena de pareja',          amountUsd: 48,   origAmount: 48,   origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'pareja',  date: addDays(-1), recurring: false, recurringDay: null, paidMonths: [], notes: '', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Mensualidad escolar',     amountUsd: 145,  origAmount: 145,  origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'hijos',   date: toDateStr(y, m, 5), recurring: true, recurringDay: 5, paidMonths: [monthKeyOf(y, m)], notes: '', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Internet y telefonía',    amountUsd: 42,   origAmount: 42,   origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'hogar',   date: addDays(0), recurring: true, recurringDay: todayP.day, paidMonths: [], notes: 'Revisar factura', createdAt: nowIso },
-      { id: generateId(), type: 'expense', title: 'Suscripciones y lectura', amountUsd: 25,   origAmount: 25,   origCurrency: 'USD', origRate: state.settings.exchangeRate, category: 'personal',date: addDays(-4), recurring: false, recurringDay: null, paidMonths: [], notes: '', createdAt: nowIso }
+      { id: generateId(), type: 'income',  title: 'Salario mensual',         amountUsd: 1200, origAmount: 1200, origCurrency: 'USD', origRate: 1, category: 'ingreso', date: toDateStr(y, m, 1), recurring: true, recurringDay: 1, paidMonths: [monthKeyOf(y, m)], notes: 'Nómina principal', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Alquiler / Condominio',   amountUsd: 260,  origAmount: 260,  origCurrency: 'USD', origRate: 1, category: 'hogar',   date: toDateStr(y, m, Math.min(28, todayP.day + 1)), recurring: true, recurringDay: Math.min(28, todayP.day + 1), paidMonths: [], notes: 'Pago fijo mensual', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Mercado semanal',         amountUsd: 118,  origAmount: 118,  origCurrency: 'USD', origRate: 1, category: 'hogar',   date: addDays(-2), recurring: false, recurringDay: null, paidMonths: [], notes: 'Frutas, verduras y despensa', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Cena de pareja',          amountUsd: 48,   origAmount: 48,   origCurrency: 'USD', origRate: 1, category: 'pareja',  date: addDays(-1), recurring: false, recurringDay: null, paidMonths: [], notes: '', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Mensualidad escolar',     amountUsd: 145,  origAmount: 145,  origCurrency: 'USD', origRate: 1, category: 'hijos',   date: toDateStr(y, m, 5), recurring: true, recurringDay: 5, paidMonths: [monthKeyOf(y, m)], notes: '', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Internet y telefonía',    amountUsd: 42,   origAmount: 42,   origCurrency: 'USD', origRate: 1, category: 'hogar',   date: addDays(0), recurring: true, recurringDay: todayP.day, paidMonths: [], notes: 'Revisar factura', createdAt: nowIso },
+      { id: generateId(), type: 'expense', title: 'Suscripciones y lectura', amountUsd: 25,   origAmount: 25,   origCurrency: 'USD', origRate: 1, category: 'personal',date: addDays(-4), recurring: false, recurringDay: null, paidMonths: [], notes: '', createdAt: nowIso }
     ];
 
     const demoEvents = [
@@ -2179,6 +2467,52 @@
   /* ------------------------------------------------------------------------
      16. CARGA DE DATOS E INICIALIZACIÓN DE EVENTOS
      ------------------------------------------------------------------------- */
+  function normalizeCurrencySettings() {
+    const s = state.settings;
+    const rawRates = s.currencyRates && typeof s.currencyRates === 'object' && !Array.isArray(s.currencyRates)
+      ? s.currencyRates
+      : {};
+    const cleanRates = {};
+    for (const [code, rawVal] of Object.entries(rawRates)) {
+      const val = Number(rawVal);
+      if (!isValidCurrencyCode(code) || code === 'USD') continue;
+      if (Number.isFinite(val) && val > 0) cleanRates[code] = val;
+    }
+    s.currencyRates = cleanRates;
+
+    if (!isValidCurrencyCode(s.localCurrency)) s.localCurrency = DEFAULT_SETTINGS.localCurrency;
+    if (s.localCurrency === 'USD') {
+      s.exchangeRate = 1;
+    } else {
+      let localRate = Number(s.exchangeRate);
+      if (!Number.isFinite(localRate) || localRate <= 0) {
+        localRate = Number(cleanRates[s.localCurrency]) > 0
+          ? Number(cleanRates[s.localCurrency])
+          : (Number(LATAM_CURRENCY_MAP[s.localCurrency]?.defaultRate) || 1);
+      }
+      s.exchangeRate = localRate;
+      s.currencyRates[s.localCurrency] = localRate;
+    }
+
+    if (s.displayCurrency === 'LOCAL') {
+      s.displayCurrency = s.localCurrency;
+    } else if (!isValidCurrencyCode(s.displayCurrency)) {
+      s.displayCurrency = 'USD';
+    }
+
+    if (s.secondaryCurrency === undefined || s.secondaryCurrency === null || s.secondaryCurrency === '') {
+      s.secondaryCurrency = 'AUTO';
+    }
+    if (s.secondaryCurrency !== 'AUTO' && s.secondaryCurrency !== 'NONE') {
+      if (!isValidCurrencyCode(s.secondaryCurrency)) {
+        s.secondaryCurrency = 'AUTO';
+      } else if (s.secondaryCurrency === s.displayCurrency) {
+        s.secondaryCurrency = 'NONE';
+      }
+    }
+    if (typeof s.showSecondary !== 'boolean') s.showSecondary = Boolean(s.showSecondary);
+  }
+
   async function loadUserData() {
     const [txs, evs, bds, settingsRec, notifiedRec] = await Promise.all([
       db.getAll('transactions'),
@@ -2195,6 +2529,7 @@
       if (b && CATEGORIES[b.category]) state.budgets[b.category] = Number(b.limitUsd) || 0;
     }
     state.settings = { ...DEFAULT_SETTINGS, ...(settingsRec?.value || {}) };
+    normalizeCurrencySettings();
     state.notifiedKeys = notifiedRec?.value || {};
     state.dataLoaded = true;
   }
@@ -2346,9 +2681,14 @@
         const ev = state.events.find((item) => item.id === convBtn.dataset.convertEvent);
         if (ev) {
           closeModal('day-sheet');
+          const evCurrency = ev.origCurrency
+            ? normalizeCurrencyCode(ev.origCurrency, getDisplayCurrencyCode())
+            : getDisplayCurrencyCode();
           openTxModal(null, 'expense', convBtn.dataset.convertDate || getTodayLocalStr(), {
             title: ev.kind === 'birthday' ? `Regalo: ${ev.title}` : ev.title,
             amountUsd: ev.estimatedBudgetUsd,
+            amount: Number(ev.origBudget) > 0 ? Number(ev.origBudget) : null,
+            currency: evCurrency,
             category: ev.budgetCategory || 'otros',
             linkedEventId: ev.id,
             notes: `Vinculado a fecha especial (${ev.title})`
@@ -2404,10 +2744,27 @@
 
     // Header actions
     document.getElementById('currency-toggle-btn').addEventListener('click', async () => {
-      state.settings.displayCurrency = state.settings.displayCurrency === 'USD' ? 'LOCAL' : 'USD';
+      const primary = getDisplayCurrencyCode();
+      const secondary = getSecondaryCurrencyCode();
+      let nextPrimary = null;
+      if (secondary && secondary !== primary) {
+        nextPrimary = secondary;
+        state.settings.displayCurrency = nextPrimary;
+        state.settings.secondaryCurrency = primary;
+      } else {
+        const localCode = getLocalCurrencyInfo().code;
+        nextPrimary = primary === 'USD'
+          ? (localCode !== 'USD' ? localCode : null)
+          : 'USD';
+        if (!nextPrimary || nextPrimary === primary) {
+          showToast('Configura una segunda moneda en Ajustes para cambiar la vista.', 'info');
+          return;
+        }
+        state.settings.displayCurrency = nextPrimary;
+      }
       await db.put('meta', { key: 'settings', value: state.settings });
       renderAll();
-      showToast(`Mostrando montos en ${state.settings.displayCurrency === 'USD' ? 'USD' : state.settings.localCode}`, 'info');
+      showToast(`Mostrando montos en ${getCurrencyButtonLabel(getDisplayCurrencyCode())}`, 'info');
     });
 
     document.getElementById('theme-quick-btn').addEventListener('click', async () => {
@@ -2566,11 +2923,29 @@
       renderEventsView();
     });
 
-    // Settings: Currency & Rate
+    // Settings: Currency & Rate (Latin America catalog)
+    const localCurrencySel = document.getElementById('setting-local-currency');
+    localCurrencySel.addEventListener('change', (e) => {
+      const chosen = LATAM_CURRENCY_MAP[e.target.value];
+      if (!chosen) return;
+      document.getElementById('setting-local-code').value = chosen.symbol;
+      document.getElementById('setting-exchange-rate').value = chosen.defaultRate;
+      const localOpt = document.querySelector('#setting-display-currency option[value="LOCAL"]');
+      if (localOpt) localOpt.textContent = `${chosen.code} (${chosen.symbol})`;
+      const rateLabel = document.getElementById('setting-rate-label');
+      if (rateLabel) rateLabel.textContent = `Tasa de cambio (1 USD = ? ${chosen.symbol})`;
+    });
+
     document.getElementById('save-currency-btn').addEventListener('click', async () => {
-      const displayCurrency = document.getElementById('setting-display-currency').value;
-      const localCode = document.getElementById('setting-local-code').value.trim() || 'Bs.';
-      const rate = Number(document.getElementById('setting-exchange-rate').value);
+      const localCurrency = localCurrencySel.value || 'VES';
+      const chosenInfo = LATAM_CURRENCY_MAP[localCurrency] || LATAM_CURRENCY_MAP.VES;
+      const displayCurrency = localCurrency === 'USD'
+        ? 'USD'
+        : document.getElementById('setting-display-currency').value;
+      const localCode = document.getElementById('setting-local-code').value.trim() || chosenInfo.symbol;
+      const rate = localCurrency === 'USD'
+        ? 1
+        : Number(document.getElementById('setting-exchange-rate').value);
       const showSecondary = document.getElementById('setting-show-secondary').checked;
 
       if (!Number.isFinite(rate) || rate <= 0) {
@@ -2578,13 +2953,15 @@
         return;
       }
 
+      state.settings.localCurrency = localCurrency;
       state.settings.displayCurrency = displayCurrency;
       state.settings.localCode = localCode;
       state.settings.exchangeRate = rate;
-      state.settings.showSecondary = showSecondary;
+      state.settings.secondaryCurrency = document.getElementById('setting-secondary-currency').value;
       await db.put('meta', { key: 'settings', value: state.settings });
+      syncCurrencyOptionLabels();
       renderAll();
-      showToast('Moneda y tasa guardadas.', 'success');
+      showToast(`Moneda actualizada: ${chosenInfo.name} (${chosenInfo.code}).`, 'success');
     });
 
     // Settings: Budgets
