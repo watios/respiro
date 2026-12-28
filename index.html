@@ -23,99 +23,39 @@
     <p>Cargando Respiro…</p>
   </div>
 
-  <!-- Welcome Screen (Default Start Interface) -->
+  <!-- Welcome / Login Screen (Default Start Interface) -->
   <section id="welcome-screen" class="welcome-screen hidden" aria-label="Bienvenida a Respiro">
     <div class="welcome-card">
       <div class="welcome-hero">
         <img src="./icons/icon.svg" alt="Respiro" class="welcome-logo" width="76" height="76" />
         <div class="welcome-badge-wrap">
-          <span id="welcome-status-pill" class="welcome-pill">Prueba gratuita · 5 días activos</span>
+          <span class="welcome-pill">100% local y sin conexión</span>
         </div>
         <h1 id="welcome-title">Bienvenido a Respiro</h1>
-        <p id="welcome-subtitle" class="muted">Organiza tu presupuesto personal, pagos fijos, cumpleaños y fechas importantes de tu familia, incluso sin conexión.</p>
+        <p id="welcome-subtitle" class="muted">Organiza tu presupuesto, ingresos, metas de ahorro, pagos fijos y fechas importantes de tu familia, incluso sin conexión.</p>
+      </div>
+
+      <div class="welcome-features">
+        <span class="welcome-feature"><span class="wf-dot" style="background:#10b981"></span> Ingresos y gastos</span>
+        <span class="welcome-feature"><span class="wf-dot" style="background:#7c3aed"></span> Metas de ahorro</span>
+        <span class="welcome-feature"><span class="wf-dot" style="background:#ec4899"></span> Fechas familiares</span>
       </div>
 
       <div class="welcome-actions">
         <button type="button" class="btn btn-primary btn-block btn-lg" id="welcome-enter-btn">
-          <span id="welcome-enter-label">Ingresar</span>
-          <span id="welcome-days-chip" class="btn-days-chip tabular">5 días activos</span>
-        </button>
-        <button type="button" class="btn btn-secondary btn-block" id="welcome-license-btn">
-          Activar licencia
+          <span>Ingresar</span>
+          <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
         </button>
       </div>
 
-      <div class="license-footer muted">
-        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span>Todos tus datos se guardan de forma privada y local en este dispositivo.</span>
-      </div>
-    </div>
-  </section>
+      <p class="muted micro-text welcome-privacy">Tus datos se guardan de forma privada y local en este dispositivo.</p>
 
-  <!-- License Activation / Lock Screen -->
-  <section id="license-screen" class="license-screen hidden" aria-label="Activación de licencia">
-    <div class="license-card">
-      <button type="button" id="license-back-btn" class="btn-link back-link hidden">
-        ← Volver a bienvenida
-      </button>
-
-      <div class="license-brand">
-        <img src="./icons/icon.svg" alt="Respiro" class="brand-logo" width="56" height="56" />
-        <div>
-          <h1>Respiro</h1>
-          <p class="muted">Presupuesto personal y agenda familiar</p>
-        </div>
-      </div>
-
-      <div id="license-lock-notice" class="alert-banner alert-warning hidden" role="alert">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
-        <span id="license-lock-notice-text"></span>
-      </div>
-
-      <div class="license-intro">
-        <h2 id="license-screen-title">Activa tu licencia</h2>
-        <p class="muted">Ingresa tu correo vinculado y carga o pega tu archivo JSON de licencia para acceder a tus datos.</p>
-      </div>
-
-      <form id="license-form" class="form-stack" novalidate>
-        <label class="field">
-          <span>Correo electrónico vinculado</span>
-          <input type="email" id="license-email-input" placeholder="ejemplo@correo.com" autocomplete="email" inputmode="email" required />
-        </label>
-
-        <div class="field">
-          <div class="field-row-between">
-            <span>Archivo o código JSON de licencia</span>
-            <label class="btn-link file-trigger" for="license-file-input">
-              Subir .json
-              <input type="file" id="license-file-input" accept=".json,application/json" hidden />
-            </label>
-          </div>
-          <textarea id="license-json-input" rows="7" spellcheck="false" placeholder='{
-  "v": 1,
-  "licenseId": "...",
-  "name": "...",
-  "email": "...",
-  "startDate": "2026-12-26",
-  "endDate": "2026-12-27",
-  "signature": "..."
-}' required></textarea>
-          <span id="license-file-name" class="field-hint hidden"></span>
-        </div>
-
-        <div id="license-error-box" class="alert-banner alert-danger hidden" role="alert">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></svg>
-          <span id="license-error-text"></span>
-        </div>
-
-        <button type="submit" class="btn btn-primary btn-block" id="license-submit-btn">
-          Validar y activar licencia
-        </button>
-      </form>
-
-      <div class="license-footer muted">
-        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-        <span>Tus datos y licencia se validan y guardan localmente en tu dispositivo (funciona sin conexión).</span>
+      <div class="credit-line welcome-credit">
+        <span>Diseñada por <strong>Luis Vásquez</strong></span>
+        <span class="credit-sep">·</span>
+        <a href="mailto:islacoche.ne@gmail.com">islacoche.ne@gmail.com</a>
+        <span class="credit-sep">·</span>
+        <a href="https://wa.me/584123583262" target="_blank" rel="noopener">WhatsApp +58 412-358-3262</a>
       </div>
     </div>
   </section>
@@ -159,13 +99,6 @@
         </div>
       </div>
 
-      <!-- License Expiring Soon Warning Banner -->
-      <button type="button" id="license-warning-banner" class="alert-banner alert-warning banner-clickable hidden">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
-        <span id="license-warning-text">Tu licencia está por vencer.</span>
-        <span class="banner-cta">Ver →</span>
-      </button>
-
       <!-- VIEW: INICIO (Dashboard) -->
       <section id="view-inicio" class="view active" aria-label="Inicio y resumen">
         <div class="month-nav">
@@ -185,7 +118,7 @@
           <div class="hero-top">
             <div>
               <p class="hero-eyebrow">Disponible del mes</p>
-              <p class="hero-balance tabular" id="dash-balance">$0.00</p>
+              <p class="hero-balance tabular" id="dash-balance">$0,00</p>
               <p class="hero-secondary tabular" id="dash-balance-alt">≈ 0,00 Bs.</p>
             </div>
             <span class="hero-chip" id="dash-rate-chip">Tasa: 50,00</span>
@@ -195,13 +128,13 @@
               <span class="metric-label">
                 <span class="metric-arrow">↓</span> Ingresos
               </span>
-              <strong class="tabular" id="dash-income">$0.00</strong>
+              <strong class="tabular" id="dash-income">$0,00</strong>
             </div>
             <div class="metric-box expense">
               <span class="metric-label">
                 <span class="metric-arrow">↑</span> Gastos
               </span>
-              <strong class="tabular" id="dash-expense">$0.00</strong>
+              <strong class="tabular" id="dash-expense">$0,00</strong>
             </div>
           </div>
           <div id="dash-committed-note" class="hero-note hidden"></div>
@@ -217,6 +150,15 @@
             <button type="button" class="btn btn-primary btn-sm" id="load-demo-btn">Cargar ejemplos</button>
             <button type="button" class="btn btn-ghost btn-sm" id="dismiss-demo-btn">Empezar vacío</button>
           </div>
+        </article>
+
+        <!-- Metas de ahorro -->
+        <article class="card" id="dash-goals-card">
+          <div class="card-header">
+            <h2>Metas de ahorro</h2>
+            <button type="button" class="btn-link" data-nav="metas">Ver metas</button>
+          </div>
+          <div id="dash-goals-body" class="stack-list"></div>
         </article>
 
         <!-- Próximos 3 eventos / vencimientos / cumpleaños -->
@@ -249,6 +191,20 @@
           </div>
           <div id="dash-tx-list" class="stack-list"></div>
         </article>
+      </section>
+
+      <!-- VIEW: METAS (Metas de ahorro) -->
+      <section id="view-metas" class="view" aria-label="Metas de ahorro">
+        <div class="metas-toolbar">
+          <div>
+            <h2 class="section-title">Tus metas</h2>
+            <p class="muted micro-text">Define un objetivo, abona cuando puedas y sigue tu avance.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="add-goal-btn">+ Meta</button>
+        </div>
+
+        <div id="metas-summary"></div>
+        <div id="goals-list" class="stack-cards"></div>
       </section>
 
       <!-- VIEW: CALENDARIO -->
@@ -310,29 +266,7 @@
       </section>
 
       <!-- VIEW: AJUSTES -->
-      <section id="view-ajustes" class="view" aria-label="Ajustes, licencia y respaldos">
-        <!-- Licencia -->
-        <article class="card settings-card" id="settings-license-card">
-          <div class="card-header">
-            <h2>Licencia y suscripción</h2>
-            <span id="settings-license-status" class="status-pill status-ok">Activa</span>
-          </div>
-          <div class="license-info-grid">
-            <div><span class="muted">Titular</span><strong id="lic-info-name">—</strong></div>
-            <div><span class="muted">Correo</span><strong id="lic-info-email">—</strong></div>
-            <div><span class="muted">Vigencia</span><strong id="lic-info-dates">—</strong></div>
-            <div><span class="muted">Días restantes</span><strong id="lic-info-days" class="tabular">—</strong></div>
-          </div>
-          <p class="muted micro-text" id="lic-info-id"></p>
-          <div id="settings-license-alert" class="alert-banner alert-warning hidden">
-            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
-            <span id="settings-license-alert-text"></span>
-          </div>
-          <button type="button" class="btn btn-secondary btn-block" id="open-renew-license-btn">
-            Renovar o cambiar licencia
-          </button>
-        </article>
-
+      <section id="view-ajustes" class="view" aria-label="Ajustes y respaldos">
         <!-- Moneda y tasa de cambio -->
         <article class="card settings-card">
           <div class="card-header">
@@ -357,8 +291,8 @@
           </div>
           <label class="field">
             <span id="setting-rate-label">Tasa de cambio (1 USD = ? moneda local)</span>
-            <input type="number" id="setting-exchange-rate" step="0.01" min="0.01" inputmode="decimal" placeholder="50.00" />
-            <span class="muted micro-text">Tasa referencial editable según la tasa oficial o diaria de tu país.</span>
+            <input type="text" id="setting-exchange-rate" inputmode="decimal" autocomplete="off" placeholder="50,00" />
+            <span class="muted micro-text">Tasa referencial editable según la tasa oficial o diaria de tu país. Acepta coma o punto decimal (ej. 50,25).</span>
           </label>
           <label class="field">
             <span>Segunda moneda visible</span>
@@ -372,6 +306,14 @@
               <option value="MXN">MXN (Mexicano)</option>
             </select>
           </label>
+          <label class="switch-row">
+            <span>Mostrar segunda moneda debajo de los montos</span>
+            <input type="checkbox" id="setting-show-secondary" />
+          </label>
+          <div class="field">
+            <span>Tasas de otras monedas (opcional)</span>
+            <div id="currency-rates-list" class="rates-list"></div>
+          </div>
           <button type="button" class="btn btn-primary btn-sm" id="save-currency-btn">Guardar moneda y tasa</button>
         </article>
 
@@ -392,7 +334,7 @@
             <h2>Notificaciones móviles</h2>
             <span id="notif-permission-pill" class="status-pill">Pendiente</span>
           </div>
-          <p class="muted micro-text">Recibe alertas locales al abrir o reactivar la app sobre vencimientos, cumpleaños y tu licencia.</p>
+          <p class="muted micro-text">Recibe alertas locales al abrir o reactivar la app sobre vencimientos, cumpleaños y fechas importantes.</p>
           <div class="btn-row">
             <button type="button" class="btn btn-primary btn-sm" id="request-notif-btn">Solicitar permiso</button>
             <button type="button" class="btn btn-secondary btn-sm" id="test-notif-btn">Probar alerta</button>
@@ -406,10 +348,6 @@
               <span>Cumpleaños y fechas (3 días antes y hoy)</span>
               <input type="checkbox" id="setting-notif-events" />
             </label>
-            <label class="switch-row">
-              <span>Aviso de vencimiento de licencia</span>
-              <input type="checkbox" id="setting-notif-license" />
-            </label>
           </div>
         </article>
 
@@ -418,7 +356,7 @@
           <div class="card-header">
             <h2>Respaldo de información (JSON)</h2>
           </div>
-          <p class="muted micro-text">Exporta todos tus movimientos, presupuestos, cumpleaños, fechas y ajustes. Por seguridad, el respaldo no incluye tu archivo de licencia.</p>
+          <p class="muted micro-text">Exporta todos tus movimientos, presupuestos, metas de ahorro, cumpleaños, fechas y ajustes.</p>
           <div class="btn-row">
             <button type="button" class="btn btn-primary btn-sm" id="export-backup-btn">Exportar respaldo</button>
             <label class="btn btn-secondary btn-sm file-trigger" for="import-backup-input">
@@ -452,13 +390,28 @@
             <button type="button" class="btn btn-danger-outline btn-sm" id="clear-data-btn">Borrar mis datos</button>
           </div>
           <p class="muted micro-text" id="ios-install-hint"></p>
-          <p class="muted micro-text">Respiro v1.0 · Almacenamiento local en IndexedDB con copia rápida.</p>
+          <p class="muted micro-text">Respiro v1.1 · Almacenamiento local en IndexedDB con copia rápida.</p>
+        </article>
+
+        <!-- Acerca de -->
+        <article class="card settings-card" id="about-card">
+          <div class="card-header">
+            <h2>Acerca de</h2>
+            <span class="status-pill">v1.1</span>
+          </div>
+          <p class="muted micro-text">Respiro es una aplicación offline-first para organizar tu presupuesto, ingresos recurrentes, metas de ahorro y fechas importantes. Todos tus datos viven solo en este dispositivo.</p>
+          <div class="credit-block">
+            <span class="muted micro-text">Diseñada por</span>
+            <strong>Luis Vásquez</strong>
+            <a href="mailto:islacoche.ne@gmail.com">islacoche.ne@gmail.com</a>
+            <a href="https://wa.me/584123583262" target="_blank" rel="noopener">WhatsApp: +58 412-358-3262</a>
+          </div>
         </article>
       </section>
     </main>
 
     <!-- Floating Action Button (+) -->
-    <button type="button" id="fab-btn" class="fab" aria-label="Agregar movimiento o fecha especial">
+    <button type="button" id="fab-btn" class="fab" aria-label="Agregar movimiento, meta o fecha especial">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     </button>
 
@@ -467,6 +420,10 @@
       <button type="button" class="nav-item active" data-nav="inicio" aria-current="page">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
         <span>Inicio</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="metas">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>
+        <span>Metas</span>
       </button>
       <button type="button" class="nav-item" data-nav="calendario">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
@@ -511,6 +468,13 @@
           <span class="quick-icon important">★</span>
           <strong>Fecha clave</strong>
           <small>Aniversario, cita…</small>
+        </button>
+        <button type="button" class="quick-option quick-wide" data-quick="goal">
+          <span class="quick-icon goal">🎯</span>
+          <span class="quick-text">
+            <strong>Meta de ahorro</strong>
+            <small>Viaje, emergencia, un sueño…</small>
+          </span>
         </button>
       </div>
     </div>
@@ -561,7 +525,7 @@
         <div class="form-grid-2">
           <label class="field">
             <span>Monto</span>
-            <input type="number" id="tx-amount" step="0.01" min="0.01" inputmode="decimal" placeholder="0.00" required />
+            <input type="text" id="tx-amount" inputmode="decimal" autocomplete="off" placeholder="0,00" required />
           </label>
           <label class="field">
             <span>Moneda</span>
@@ -590,14 +554,32 @@
         </div>
 
         <label class="switch-row">
-          <span>Repetir cada mes (recurrencia)</span>
+          <span id="tx-recurring-label">Repetir este movimiento (recurrencia)</span>
           <input type="checkbox" id="tx-recurring" />
         </label>
 
-        <label class="field hidden" id="tx-recurring-day-field">
-          <span>Día de pago / cobro mensual (1 al 31)</span>
-          <input type="number" id="tx-recurring-day" min="1" max="31" inputmode="numeric" />
-        </label>
+        <div id="tx-recurrence-fields" class="recurrence-box hidden">
+          <label class="field">
+            <span>Frecuencia de repetición</span>
+            <select id="tx-recurrence-type">
+              <option value="monthly">Mensual · día fijo del mes</option>
+              <option value="biweekly">Quincenal · dos días al mes (ej. 15 y 30)</option>
+              <option value="every30">Cada 30 días</option>
+            </select>
+          </label>
+          <div class="form-grid-2 single" id="tx-recurring-days-row">
+            <label class="field">
+              <span id="tx-recurring-day-label">Día de pago / cobro (1 al 31)</span>
+              <input type="number" id="tx-recurring-day" min="1" max="31" inputmode="numeric" />
+            </label>
+            <label class="field hidden" id="tx-recurring-day2-field">
+              <span>Segundo día (1 al 31)</span>
+              <input type="number" id="tx-recurring-day2" min="1" max="31" inputmode="numeric" />
+            </label>
+          </div>
+          <p class="muted micro-text hidden" id="tx-every30-hint">Se repetirá cada 30 días a partir de la fecha del movimiento. Para el día 30 de cada mes, elige «Mensual» y día 30.</p>
+          <p class="muted micro-text" id="tx-recurring-hint">Si el día elegido no existe en un mes (por ejemplo 30 o 31 en febrero), se usará el último día de ese mes.</p>
+        </div>
 
         <label class="field">
           <span>Notas (opcional)</span>
@@ -646,7 +628,7 @@
         <div class="form-grid-2">
           <label class="field">
             <span>Presupuesto regalo / celebración</span>
-            <input type="number" id="event-budget" step="0.01" min="0" inputmode="decimal" placeholder="0.00" />
+            <input type="text" id="event-budget" inputmode="decimal" autocomplete="off" placeholder="0,00" />
           </label>
           <label class="field">
             <span>Moneda</span>
@@ -706,7 +688,7 @@
         <div class="backup-stats-grid" id="backup-stats-grid"></div>
         <div class="alert-banner alert-info">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg>
-          <span><strong>Fusionar</strong> agrega elementos nuevos sin borrar tus datos actuales. <strong>Reemplazar</strong> restaura exactamente este respaldo (tu licencia se mantiene intacta).</span>
+          <span><strong>Fusionar</strong> agrega elementos nuevos sin borrar tus datos actuales. <strong>Reemplazar</strong> restaura exactamente este respaldo.</span>
         </div>
         <div class="btn-row-equal">
           <button type="button" class="btn btn-secondary" id="backup-merge-btn">Fusionar</button>
@@ -716,35 +698,108 @@
     </div>
   </div>
 
-  <!-- MODAL: Renew / Change License (from Settings) -->
-  <div id="license-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="license-modal-title">
+  <!-- MODAL: Goal (Create / Edit) -->
+  <div id="goal-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title">
     <div class="bottom-sheet sheet-tall">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
-        <h3 id="license-modal-title">Renovar o cambiar licencia</h3>
-        <button type="button" class="icon-btn" data-close="license-modal" aria-label="Cerrar">✕</button>
+        <h3 id="goal-modal-title">Nueva meta</h3>
+        <button type="button" class="icon-btn" data-close="goal-modal" aria-label="Cerrar">✕</button>
       </div>
-      <form id="renew-license-form" class="sheet-body form-stack" novalidate>
+      <form id="goal-form" class="sheet-body form-stack" novalidate>
+        <input type="hidden" id="goal-id" />
+        <input type="hidden" id="goal-color" value="#0f766e" />
+
         <label class="field">
-          <span>Correo vinculado a la nueva licencia</span>
-          <input type="email" id="renew-email-input" placeholder="ejemplo@correo.com" required />
+          <span>¿Cuál es tu meta?</span>
+          <input type="text" id="goal-title" maxlength="80" placeholder="Ej. Viaje a la playa, fondo de emergencia…" required />
         </label>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Monto objetivo</span>
+            <input type="text" id="goal-target" inputmode="decimal" autocomplete="off" placeholder="0,00" required />
+          </label>
+          <label class="field">
+            <span>Moneda</span>
+            <select id="goal-currency"></select>
+          </label>
+        </div>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Fecha límite (opcional)</span>
+            <input type="date" id="goal-date" />
+          </label>
+          <label class="field">
+            <span>Icono</span>
+            <select id="goal-icon"></select>
+          </label>
+        </div>
+
         <div class="field">
-          <div class="field-row-between">
-            <span>JSON de licencia</span>
-            <label class="btn-link file-trigger" for="renew-file-input">
-              Subir .json
-              <input type="file" id="renew-file-input" accept=".json,application/json" hidden />
-            </label>
-          </div>
-          <textarea id="renew-json-input" rows="7" spellcheck="false" placeholder="Pega aquí el JSON de tu nueva licencia…" required></textarea>
+          <span>Color</span>
+          <div id="goal-color-picker" class="color-picker" role="radiogroup" aria-label="Color de la meta"></div>
         </div>
-        <div id="renew-error-box" class="alert-banner alert-danger hidden" role="alert">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6m0-6 6 6"/></svg>
-          <span id="renew-error-text"></span>
+
+        <label class="field">
+          <span>Notas (opcional)</span>
+          <textarea id="goal-notes" rows="2" maxlength="240" placeholder="¿Para qué es esta meta?"></textarea>
+        </label>
+
+        <div class="form-actions">
+          <button type="button" class="btn btn-danger-outline hidden" id="goal-delete-btn">Eliminar</button>
+          <button type="submit" class="btn btn-primary btn-flex">Guardar meta</button>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Validar y actualizar licencia</button>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Goal Contribution (Abonar) -->
+  <div id="goal-contrib-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="goal-contrib-title">
+    <div class="bottom-sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h3 id="goal-contrib-title">Abonar a la meta</h3>
+          <p class="muted micro-text" id="goal-contrib-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn" data-close="goal-contrib-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <form id="goal-contrib-form" class="sheet-body form-stack" novalidate>
+        <input type="hidden" id="goal-contrib-id" />
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Monto del abono</span>
+            <input type="text" id="goal-contrib-amount" inputmode="decimal" autocomplete="off" placeholder="0,00" required />
+          </label>
+          <label class="field">
+            <span>Moneda</span>
+            <select id="goal-contrib-currency"></select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Fecha</span>
+          <input type="date" id="goal-contrib-date" required />
+        </label>
+        <label class="field">
+          <span>Nota (opcional)</span>
+          <input type="text" id="goal-contrib-note" maxlength="120" placeholder="Ej. Quincena, bono, venta…" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar abono</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Goal Contributions History -->
+  <div id="goal-history-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="goal-history-title">
+    <div class="bottom-sheet sheet-tall">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h3 id="goal-history-title">Abonos</h3>
+        <button type="button" class="icon-btn" data-close="goal-history-modal" aria-label="Cerrar">✕</button>
+      </div>
+      <div id="goal-history-body" class="sheet-body stack-list"></div>
     </div>
   </div>
 

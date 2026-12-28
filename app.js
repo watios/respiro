@@ -7,36 +7,27 @@
   'use strict';
 
   /* ------------------------------------------------------------------------
-     1. CONFIGURACIÓN DE LICENCIAMIENTO (EDITABLE PARA PRODUCCIÓN)
-     ------------------------------------------------------------------------
-     Para activar verificación criptográfica estricta en el cliente:
-     1) Cambia `strictSignatureCheck` a `true`.
-     2) Elige `signatureMode`:
-        - 'hmac': coloca tu secreto compartido en `hmacSecret` (nota: en el
-          cliente el secreto es visible si alguien inspecciona el código; ideal
-          para licencias ligeras offline o validación interna).
-        - 'ecdsa-spki': RECOMENDADO para producción. Firma las licencias en tu
-          servidor con tu clave privada ECDSA P-256 y coloca aquí solo tu clave
-          pública en formato SPKI Base64 (`publicKeySpkiBase64`).
-     El payload canónico que se firma se construye con `canonicalLicensePayload()`.
-  ------------------------------------------------------------------------- */
-  const LICENSE_CONFIG = {
-    strictSignatureCheck: false, // Pon `true` al configurar hmacSecret o publicKeySpkiBase64
-    signatureMode: 'hmac',       // 'hmac' | 'ecdsa-spki'
-    hmacSecret: '',              // Ej. 'MI_SECRETO_SUPER_SEGURO_2026'
-    publicKeySpkiBase64: '',     // Ej. clave pública ECDSA P-256 SPKI en Base64
-    warningDaysThreshold: 3,     // Mostrar alerta si quedan 3 días o menos
-    defaultTrialDays: 5          // Días activos de prueba por defecto antes de exigir licencia
-  };
-
-  /* ------------------------------------------------------------------------
-     2. CONSTANTES, CATEGORÍAS Y VALORES POR DEFECTO
+     1. CONSTANTES, CATEGORÍAS Y VALORES POR DEFECTO
      ------------------------------------------------------------------------- */
   const DB_NAME = 'respiro_pwa_db';
-  const DB_VERSION = 1;
-  const LICENSE_LS_KEY = 'respiro_license_mirror_v1';
-  const TRIAL_LS_KEY = 'respiro_trial_mirror_v1';
+  const DB_VERSION = 2;
   const FALLBACK_LS_KEY = 'respiro_fallback_store_v1';
+  const NUMBER_LOCALE = 'es-VE';
+
+  const GOAL_ICONS = [
+    { id: '🎯', label: 'Meta' },
+    { id: '💰', label: 'Ahorro' },
+    { id: '✈️', label: 'Viaje' },
+    { id: '🏠', label: 'Hogar' },
+    { id: '🚗', label: 'Vehículo' },
+    { id: '🎓', label: 'Estudios' },
+    { id: '💻', label: 'Tecnología' },
+    { id: '🎁', label: 'Regalo' },
+    { id: '🛟', label: 'Emergencia' },
+    { id: '🏥', label: 'Salud' }
+  ];
+
+  const GOAL_COLORS = ['#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706', '#0891b2', '#059669', '#e11d48'];
 
   const CATEGORIES = {
     hogar:      { id: 'hogar',      label: 'Hogar',      color: '#2563EB', icon: '⌂' },
@@ -104,7 +95,6 @@
     theme: 'light',         // 'light' por defecto ('auto' | 'light' | 'dark')
     notifBills: true,
     notifEvents: true,
-    notifLicense: true,
     demoDismissed: false,
     lastBackupAt: null
   };
@@ -121,13 +111,10 @@
      3. ESTADO EN MEMORIA
      ------------------------------------------------------------------------- */
   const state = {
-    license: null,
-    trial: null,         // { startDate, endDate, daysTotal }
-    accessMode: 'trial', // 'trial' | 'license'
-    licenseStatus: null, // { valid, isTrial, expired, remainingDays, reason }
     dataLoaded: false,
     transactions: [],
     events: [],
+    goals: [],
     budgets: { ...DEFAULT_BUDGETS },
     settings: { ...DEFAULT_SETTINGS },
     currencyFormLocal: null,
@@ -184,6 +171,13 @@
 
   function daysInMonth(year, month0) {
     return new Date(year, month0 + 1, 0).getDate();
+  }
+
+  function addDaysLocalStr(dateStr, days) {
+    const p = parseDateStr(dateStr);
+    if (!p) return dateStr;
+    const dt = new Date(p.year, p.month, p.day + days);
+    return toDateStr(dt.getFullYear(), dt.getMonth(), dt.getDate());
   }
 
   function monthKeyOf(year, month0) {
@@ -318,25 +312,117 @@
     return code;
   }
 
+  /* ------------------------------------------------------------------------
+     Formato numérico y de moneda (locale español: 1.234,56)
+     ------------------------------------------------------------------------- */
+  function formatNumber(value, minDecimals = 0, maxDecimals = 2) {
+    const num = Number(value) || 0;
+    return num.toLocaleString(NUMBER_LOCALE, {
+      minimumFractionDigits: minDecimals,
+      maximumFractionDigits: maxDecimals
+    });
+  }
+
+  // Número sin separador de miles y con coma decimal (ideal para inputs editables)
+  function formatPlainDecimal(value, maxDecimals = 2) {
+    const num = Number(value) || 0;
+    return num.toLocaleString(NUMBER_LOCALE, {
+      useGrouping: false,
+      maximumFractionDigits: maxDecimals
+    });
+  }
+
+  function getCurrencyDecimals(currency = null) {
+    const code = currency ? normalizeCurrencyCode(currency, 'USD') : getDisplayCurrencyCode();
+    if (code === 'USD') return 2;
+    const info = LATAM_CURRENCY_MAP[code] || LATAM_CURRENCY_MAP.USD;
+    return info.decimals ?? 2;
+  }
+
+  function formatInputAmount(value, currency = null) {
+    const decimals = getCurrencyDecimals(currency);
+    const num = Number(value) || 0;
+    return num.toLocaleString(NUMBER_LOCALE, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+  }
+
+  // Acepta "1.234,56", "1234,56", "1234.56", "1,234.56", "$ 1.234,56", etc.
+  function parseNumberInput(raw) {
+    if (typeof raw === 'number') return raw;
+    let s = String(raw ?? '').trim().replace(/\s+/g, '');
+    if (!s) return NaN;
+    s = s.replace(/[^0-9.,-]/g, '');
+    if (!s || s === '-' || s === '.' || s === ',') return NaN;
+
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    const negative = s.startsWith('-');
+    s = s.replace(/-/g, '');
+
+    if (lastComma !== -1 && lastDot !== -1) {
+      if (lastComma > lastDot) {
+        // 1.234,56 → coma decimal, punto de miles
+        s = s.replace(/\./g, '').replace(/,/g, '.');
+      } else {
+        // 1,234.56 → punto decimal, coma de miles
+        s = s.replace(/,/g, '');
+      }
+    } else if (lastComma !== -1) {
+      const parts = s.split(',');
+      if (parts.length > 2) {
+        const allGroups3 = parts.slice(1).every((p) => p.length === 3);
+        if (allGroups3) {
+          s = parts.join(''); // 1,234,567 → miles
+        } else {
+          const dec = parts.pop();
+          s = `${parts.join('')}.${dec}`;
+        }
+      } else {
+        s = s.replace(',', '.');
+      }
+    } else if (lastDot !== -1) {
+      const parts = s.split('.');
+      if (parts.length > 2) {
+        const allGroups3 = parts.slice(1).every((p) => p.length === 3);
+        if (allGroups3) {
+          s = parts.join(''); // 1.234.567 → miles
+        } else {
+          const dec = parts.pop();
+          s = `${parts.join('')}.${dec}`;
+        }
+      } else {
+        const [intPart, decPart] = parts;
+        // "1.234" (grupo de 3) se interpreta como miles; "0.500" o "12.50" como decimal
+        if (decPart.length === 3 && /^\d+$/.test(intPart) && intPart !== '0') {
+          s = intPart + decPart;
+        }
+      }
+    }
+
+    const num = Number(s);
+    if (!Number.isFinite(num)) return NaN;
+    return negative ? -num : num;
+  }
+
   function formatCurrencyValue(amount, currency = null) {
     const code = currency ? normalizeCurrencyCode(currency, 'USD') : getDisplayCurrencyCode();
     const info = LATAM_CURRENCY_MAP[code] || LATAM_CURRENCY_MAP.USD;
     const val = Number(amount) || 0;
+    const decimals = code === 'USD' ? 2 : (info.decimals ?? 2);
+    const threshold = Math.pow(10, -decimals) / 2;
     const abs = Math.abs(val);
-    const sign = val < -0.004 ? '-' : '';
-    if (code === 'USD') {
-      const formatted = abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      return `${sign}$${formatted}`;
-    }
+    const sign = val < -threshold ? '-' : '';
+    const formatted = abs.toLocaleString(NUMBER_LOCALE, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    });
+    if (code === 'USD') return `${sign}$${formatted}`;
     const isLocal = code === getLocalCurrencyInfo().code;
     const label = isLocal
       ? (String(state.settings.localCode || '').trim() || info.symbol)
       : info.symbol;
-    const decimals = info.decimals ?? 2;
-    const formatted = abs.toLocaleString(info.locale || 'es-VE', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
-    });
     return `${sign}${formatted} ${label}`;
   }
 
@@ -433,7 +519,7 @@
           </span>
           <span class="rate-input-wrap">
             <span class="muted micro-text">1 USD =</span>
-            <input type="number" id="rate-input-${c.code}" data-rate-currency="${c.code}" step="0.0001" min="0.0001" inputmode="decimal" value="${Number(rate.toFixed(4))}" aria-label="Tasa de cambio de ${escapeHtml(c.code)}" />
+            <input type="text" id="rate-input-${c.code}" data-rate-currency="${c.code}" inputmode="decimal" autocomplete="off" value="${formatPlainDecimal(rate, 4)}" aria-label="Tasa de cambio de ${escapeHtml(c.code)}" />
           </span>
         </label>`;
     }).join('');
@@ -451,12 +537,12 @@
     }
     const localRateInput = document.getElementById('setting-exchange-rate');
     if (localCode && localCode !== 'USD' && localRateInput) {
-      const localVal = Number(localRateInput.value);
+      const localVal = parseNumberInput(localRateInput.value);
       if (Number.isFinite(localVal) && localVal > 0) draft[localCode] = localVal;
     }
     document.querySelectorAll('#currency-rates-list [data-rate-currency]').forEach((input) => {
       const code = input.dataset.rateCurrency;
-      const val = Number(input.value);
+      const val = parseNumberInput(input.value);
       if (isValidCurrencyCode(code) && code !== 'USD' && Number.isFinite(val) && val > 0) {
         draft[code] = val;
       }
@@ -503,6 +589,9 @@
             if (!db.objectStoreNames.contains('meta')) {
               db.createObjectStore('meta', { keyPath: 'key' });
             }
+            if (!db.objectStoreNames.contains('goals')) {
+              db.createObjectStore('goals', { keyPath: 'id' });
+            }
           };
           req.onsuccess = () => {
             this.db = req.result;
@@ -524,7 +613,7 @@
         const raw = localStorage.getItem(FALLBACK_LS_KEY);
         if (raw) return JSON.parse(raw);
       } catch (_e) { /* noop */ }
-      return { transactions: {}, events: {}, budgets: {}, meta: {} };
+      return { transactions: {}, events: {}, goals: {}, budgets: {}, meta: {} };
     }
 
     writeFallback(data) {
@@ -615,343 +704,96 @@
   const db = new RespiroDB();
 
   /* ------------------------------------------------------------------------
-     6. SISTEMA DE LICENCIAMIENTO Y FIRMA CRIPTOGRÁFICA (Web Crypto API)
-     ------------------------------------------------------------------------- */
-  function canonicalLicensePayload(license) {
-    // Orden determinista de claves (excluye `signature`) para que servidor y cliente coincidan siempre.
-    const fields = ['email', 'endDate', 'issuedAt', 'licenseId', 'name', 'phone', 'startDate', 'v'];
-    const ordered = {};
-    for (const k of fields) {
-      if (license[k] !== undefined && license[k] !== null) {
-        ordered[k] = license[k];
-      }
-    }
-    return JSON.stringify(ordered);
-  }
-
-  function base64ToBytes(b64) {
-    const clean = String(b64).trim().replace(/\s+/g, '');
-    const binary = atob(clean);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return bytes;
-  }
-
-  function bytesToBase64(bytes) {
-    let binary = '';
-    const arr = new Uint8Array(bytes);
-    for (let i = 0; i < arr.length; i += 1) {
-      binary += String.fromCharCode(arr[i]);
-    }
-    return btoa(binary);
-  }
-
-  function timingSafeEqualStr(a, b) {
-    if (a.length !== b.length) return false;
-    let diff = 0;
-    for (let i = 0; i < a.length; i += 1) {
-      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-    }
-    return diff === 0;
-  }
-
-  /**
-   * Verifica la firma `license.signature` mediante Web Crypto API.
-   * Soporta HMAC-SHA256 (secreto compartido) y ECDSA P-256 (clave pública SPKI).
-   */
-  async function verifySignature(license) {
-    if (!license || typeof license.signature !== 'string' || !license.signature.trim()) {
-      return { ok: false, reason: 'La licencia no incluye una firma válida.' };
-    }
-
-    // Validación básica de formato Base64
-    let sigBytes;
-    try {
-      sigBytes = base64ToBytes(license.signature);
-      if (sigBytes.length < 16) {
-        return { ok: false, reason: 'El formato de la firma es demasiado corto.' };
-      }
-    } catch (_e) {
-      return { ok: false, reason: 'La firma no está codificada correctamente en Base64.' };
-    }
-
-    const hasHmacSecret = Boolean(LICENSE_CONFIG.hmacSecret && LICENSE_CONFIG.hmacSecret.trim());
-    const hasPublicKey = Boolean(LICENSE_CONFIG.publicKeySpkiBase64 && LICENSE_CONFIG.publicKeySpkiBase64.trim());
-    const shouldVerifyCrypto = LICENSE_CONFIG.strictSignatureCheck || hasHmacSecret || hasPublicKey;
-
-    if (!shouldVerifyCrypto) {
-      return { ok: true, mode: 'format-only' };
-    }
-
-    if (!window.crypto || !window.crypto.subtle) {
-      return { ok: false, reason: 'Este navegador no soporta Web Crypto API para validar la firma.' };
-    }
-
-    const enc = new TextEncoder();
-    const payloadBytes = enc.encode(canonicalLicensePayload(license));
-
-    try {
-      if (LICENSE_CONFIG.signatureMode === 'ecdsa-spki') {
-        if (!hasPublicKey) {
-          return { ok: false, reason: 'Falta configurar `publicKeySpkiBase64` en LICENSE_CONFIG.' };
-        }
-        const spkiBytes = base64ToBytes(LICENSE_CONFIG.publicKeySpkiBase64);
-        const pubKey = await crypto.subtle.importKey(
-          'spki',
-          spkiBytes,
-          { name: 'ECDSA', namedCurve: 'P-256' },
-          false,
-          ['verify']
-        );
-        const valid = await crypto.subtle.verify(
-          { name: 'ECDSA', hash: { name: 'SHA-256' } },
-          pubKey,
-          sigBytes,
-          payloadBytes
-        );
-        return valid
-          ? { ok: true, mode: 'ecdsa-spki' }
-          : { ok: false, reason: 'La firma digital de la licencia no es válida.' };
-      }
-
-      // Modo HMAC-SHA256
-      if (!hasHmacSecret) {
-        return { ok: false, reason: 'Falta configurar `hmacSecret` en LICENSE_CONFIG.' };
-      }
-      const key = await crypto.subtle.importKey(
-        'raw',
-        enc.encode(LICENSE_CONFIG.hmacSecret),
-        { name: 'HMAC', hash: { name: 'SHA-256' } },
-        false,
-        ['sign']
-      );
-      const computed = await crypto.subtle.sign('HMAC', key, payloadBytes);
-      const expectedB64 = bytesToBase64(computed);
-      const valid = timingSafeEqualStr(expectedB64, license.signature.trim());
-      return valid
-        ? { ok: true, mode: 'hmac' }
-        : { ok: false, reason: 'La firma HMAC de la licencia no coincide. Verifica el archivo.' };
-    } catch (_err) {
-      return { ok: false, reason: 'No se pudo verificar criptográficamente la firma de la licencia.' };
-    }
-  }
-
-  async function validateLicenseObject(license, inputEmail = null) {
-    if (!license || typeof license !== 'object' || Array.isArray(license)) {
-      return { valid: false, reason: 'El contenido no es un objeto JSON válido.' };
-    }
-
-    const required = ['v', 'licenseId', 'email', 'startDate', 'endDate', 'signature'];
-    const missing = required.filter((field) => {
-      const val = license[field];
-      return val === undefined || val === null || (typeof val === 'string' && !val.trim());
-    });
-    if (missing.length > 0) {
-      return { valid: false, reason: `Faltan campos requeridos en la licencia: ${missing.join(', ')}.` };
-    }
-
-    if (Number(license.v) !== 1) {
-      return { valid: false, reason: `Versión de licencia no soportada (v=${license.v}).` };
-    }
-
-    const licEmail = String(license.email).trim().toLowerCase();
-    if (inputEmail !== null) {
-      const entered = String(inputEmail).trim().toLowerCase();
-      if (!entered) {
-        return { valid: false, reason: 'Ingresa el correo electrónico vinculado a tu licencia.' };
-      }
-      if (entered !== licEmail) {
-        return { valid: false, reason: 'El correo ingresado no coincide con el correo vinculado a esta licencia.' };
-      }
-    }
-
-    const startParsed = parseDateStr(license.startDate);
-    const endParsed = parseDateStr(license.endDate);
-    if (!startParsed || !endParsed) {
-      return { valid: false, reason: 'Las fechas startDate o endDate no tienen formato válido (YYYY-MM-DD).' };
-    }
-    if (diffDaysLocal(license.startDate, license.endDate) < 0) {
-      return { valid: false, reason: 'El rango de vigencia es inválido (endDate es anterior a startDate).' };
-    }
-
-    const sigCheck = await verifySignature(license);
-    if (!sigCheck.ok) {
-      return { valid: false, reason: sigCheck.reason };
-    }
-
-    const today = getTodayLocalStr();
-    if (diffDaysLocal(today, license.startDate) > 0) {
-      return {
-        valid: false,
-        expired: false,
-        notStarted: true,
-        reason: `Esta licencia aún no está vigente. Inicia el ${formatFullDate(license.startDate)}.`
-      };
-    }
-
-    const remainingDays = diffDaysLocal(today, license.endDate);
-    if (remainingDays < 0) {
-      return {
-        valid: false,
-        expired: true,
-        remainingDays: 0,
-        reason: `Tu licencia venció el ${formatFullDate(license.endDate)}. Renueva o carga una nueva licencia para continuar.`
-      };
-    }
-
-    return {
-      valid: true,
-      expired: false,
-      remainingDays,
-      signatureMode: sigCheck.mode,
-      reason: ''
-    };
-  }
-
-  async function saveActiveLicense(license) {
-    state.license = license;
-    try {
-      localStorage.setItem(LICENSE_LS_KEY, JSON.stringify(license));
-    } catch (_e) { /* noop */ }
-    await db.put('meta', { key: 'license', value: license });
-  }
-
-  async function loadStoredLicense() {
-    const metaRec = await db.get('meta', 'license');
-    if (metaRec && metaRec.value) return metaRec.value;
-    try {
-      const mirror = localStorage.getItem(LICENSE_LS_KEY);
-      if (mirror) {
-        const parsed = JSON.parse(mirror);
-        await db.put('meta', { key: 'license', value: parsed });
-        return parsed;
-      }
-    } catch (_e) { /* noop */ }
-    return null;
-  }
-
-  function addDaysLocalStr(dateStr, days) {
-    const p = parseDateStr(dateStr);
-    if (!p) return dateStr;
-    const dt = new Date(p.year, p.month, p.day + days);
-    return toDateStr(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  }
-
-  async function loadOrInitTrial() {
-    const metaRec = await db.get('meta', 'trial');
-    if (metaRec && metaRec.value && parseDateStr(metaRec.value.startDate) && parseDateStr(metaRec.value.endDate)) {
-      return metaRec.value;
-    }
-    try {
-      const mirror = localStorage.getItem(TRIAL_LS_KEY);
-      if (mirror) {
-        const parsed = JSON.parse(mirror);
-        if (parsed && parseDateStr(parsed.startDate) && parseDateStr(parsed.endDate)) {
-          await db.put('meta', { key: 'trial', value: parsed });
-          return parsed;
-        }
-      }
-    } catch (_e) { /* noop */ }
-
-    const today = getTodayLocalStr();
-    const totalDays = Math.max(1, Number(LICENSE_CONFIG.defaultTrialDays) || 5);
-    const trial = {
-      startDate: today,
-      endDate: addDaysLocalStr(today, totalDays),
-      daysTotal: totalDays,
-      createdAt: new Date().toISOString()
-    };
-    try {
-      localStorage.setItem(TRIAL_LS_KEY, JSON.stringify(trial));
-    } catch (_e) { /* noop */ }
-    await db.put('meta', { key: 'trial', value: trial });
-    return trial;
-  }
-
-  function evaluateTrial(trial) {
-    const today = getTodayLocalStr();
-    const remainingDays = diffDaysLocal(today, trial.endDate);
-    if (remainingDays < 0) {
-      return {
-        valid: false,
-        isTrial: true,
-        expired: true,
-        remainingDays: 0,
-        reason: `Tu período de prueba de ${trial.daysTotal || 5} días finalizó el ${formatFullDate(trial.endDate)}. Activa tu archivo JSON de licencia para continuar.`
-      };
-    }
-    return {
-      valid: true,
-      isTrial: true,
-      expired: false,
-      remainingDays,
-      reason: ''
-    };
-  }
-
-  function formatActiveDaysText(days) {
-    if (days <= 0) return 'Último día activo';
-    return `${days} ${days === 1 ? 'día activo' : 'días activos'}`;
-  }
-
-  async function evaluateCurrentAccess() {
-    const storedLicense = await loadStoredLicense();
-    if (storedLicense) {
-      const validation = await validateLicenseObject(storedLicense);
-      state.license = storedLicense;
-      state.accessMode = 'license';
-      state.licenseStatus = { ...validation, isTrial: false };
-      return state.licenseStatus;
-    }
-
-    const trial = await loadOrInitTrial();
-    state.license = null;
-    state.trial = trial;
-    state.accessMode = 'trial';
-    state.licenseStatus = evaluateTrial(trial);
-    return state.licenseStatus;
-  }
-
-  /* ------------------------------------------------------------------------
      7. MOTOR DE RECURRENCIA, EVENTOS Y PRESUPUESTOS
      ------------------------------------------------------------------------- */
+  // Tipos de recurrencia: 'monthly' (día fijo), 'biweekly' (quincenal: dos días) y 'every30' (cada 30 días)
+  function getRecurrenceType(tx) {
+    const t = tx && tx.recurrenceType;
+    return (t === 'biweekly' || t === 'every30') ? t : 'monthly';
+  }
+
+  function getRecurrenceLabel(tx) {
+    const t = getRecurrenceType(tx);
+    if (t === 'biweekly') return 'Quincenal';
+    if (t === 'every30') return 'Cada 30 días';
+    return 'Mensual';
+  }
+
   function getTransactionsForMonth(year, month0) {
     const targetKey = monthKeyOf(year, month0);
     const maxDay = daysInMonth(year, month0);
+    const monthStartUtc = Date.UTC(year, month0, 1);
+    const monthEndUtc = Date.UTC(year, month0, maxDay);
     const result = [];
 
     for (const tx of state.transactions) {
       if (!tx || !tx.date) continue;
-      if (tx.recurring) {
-        const startParsed = parseDateStr(tx.date);
-        if (!startParsed) continue;
-        const startKey = monthKeyOf(startParsed.year, startParsed.month);
-        if (targetKey < startKey) continue;
-        const day = Math.min(Math.max(1, Number(tx.recurringDay) || startParsed.day), maxDay);
-        const occDate = toDateStr(year, month0, day);
-        const isPaid = Array.isArray(tx.paidMonths) && tx.paidMonths.includes(targetKey);
-        result.push({
-          ...tx,
-          masterId: tx.id,
-          occurrenceDate: occDate,
-          occurrenceMonthKey: targetKey,
-          isRecurringOccurrence: true,
-          isPaid
-        });
-      } else {
+
+      if (!tx.recurring) {
         if (tx.date.startsWith(targetKey)) {
           result.push({
             ...tx,
             masterId: tx.id,
             occurrenceDate: tx.date,
             occurrenceMonthKey: targetKey,
+            occurrenceIndex: 0,
+            paidKey: targetKey,
             isRecurringOccurrence: false,
             isPaid: true
           });
         }
+        continue;
       }
+
+      const startParsed = parseDateStr(tx.date);
+      if (!startParsed) continue;
+      const startKey = monthKeyOf(startParsed.year, startParsed.month);
+      const type = getRecurrenceType(tx);
+      const paidList = Array.isArray(tx.paidMonths) ? tx.paidMonths : [];
+
+      const pushOccurrence = (occDate, paidKey, index) => {
+        if (occDate < tx.date) return; // la recurrencia comienza en la fecha del movimiento
+        result.push({
+          ...tx,
+          masterId: tx.id,
+          occurrenceDate: occDate,
+          occurrenceMonthKey: targetKey,
+          occurrenceIndex: index,
+          paidKey,
+          isRecurringOccurrence: true,
+          isPaid: paidList.includes(paidKey)
+        });
+      };
+
+      if (type === 'every30') {
+        if (targetKey < startKey) continue;
+        const startUtc = Date.UTC(startParsed.year, startParsed.month, startParsed.day);
+        const kMin = Math.max(0, Math.ceil((monthStartUtc - startUtc) / (30 * 86400000)));
+        const kMax = Math.floor((monthEndUtc - startUtc) / (30 * 86400000));
+        for (let k = kMin; k <= kMax; k += 1) {
+          const occDate = addDaysLocalStr(tx.date, k * 30);
+          pushOccurrence(occDate, occDate, k);
+        }
+        continue;
+      }
+
+      if (targetKey < startKey) continue;
+
+      if (type === 'biweekly') {
+        const rawDay1 = Number(tx.recurringDay) || startParsed.day || 15;
+        const rawDay2 = Number(tx.recurringDay2) || 30;
+        const day1 = Math.min(Math.max(1, rawDay1), maxDay);
+        const day2 = Math.min(Math.max(1, rawDay2), maxDay);
+        const days = [...new Set([day1, day2])].sort((a, b) => a - b);
+        days.forEach((day, idx) => {
+          pushOccurrence(toDateStr(year, month0, day), `${targetKey}|${idx === 0 ? 'a' : 'b'}`, idx);
+        });
+        continue;
+      }
+
+      // Mensual (día fijo del mes)
+      const day = Math.min(Math.max(1, Number(tx.recurringDay) || startParsed.day), maxDay);
+      pushOccurrence(toDateStr(year, month0, day), targetKey, 0);
     }
 
     result.sort((a, b) => a.occurrenceDate.localeCompare(b.occurrenceDate) || (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -1083,32 +925,7 @@
     const today = getTodayLocalStr();
     const alerts = [];
 
-    // 1) Licencia o prueba por vencer (<= 3 días)
-    if (state.settings.notifLicense && state.licenseStatus && state.licenseStatus.valid) {
-      const days = state.licenseStatus.remainingDays;
-      const isTrial = Boolean(state.licenseStatus.isTrial);
-      if (days <= LICENSE_CONFIG.warningDaysThreshold) {
-        const label = isTrial ? 'prueba gratuita' : 'licencia';
-        const msg = days === 0
-          ? `Hoy es el último día de tu ${label}. Activa tu licencia JSON.`
-          : days === 1
-            ? `Tu ${label} vence mañana. Activa tu licencia en Ajustes.`
-            : `Tu ${label} vence en ${days} días. Activa tu licencia en Ajustes.`;
-        alerts.push({
-          key: `${isTrial ? 'trial' : 'license'}-${today}-${days}`,
-          title: isTrial ? 'Período de prueba por vencer' : 'Licencia próxima a vencer',
-          body: msg,
-          tab: 'ajustes',
-          date: today,
-          tag: 'respiro-license',
-          priority: 'urgent',
-          icon: '🔑',
-          color: '#D97706'
-        });
-      }
-    }
-
-    // 2) Pagos / gastos que vencen hoy o mañana
+    // 1) Pagos / gastos que vencen hoy o mañana
     if (state.settings.notifBills) {
       const bills = getUpcomingItems(null, 1).filter((i) => i.type === 'bill');
       for (const b of bills) {
@@ -1298,7 +1115,7 @@
      11. RENDERIZADO PRINCIPAL
      ------------------------------------------------------------------------- */
   function switchTab(tab) {
-    const valid = ['inicio', 'calendario', 'fechas', 'ajustes'];
+    const valid = ['inicio', 'metas', 'calendario', 'fechas', 'ajustes'];
     const target = valid.includes(tab) ? tab : 'inicio';
     state.activeTab = target;
 
@@ -1314,6 +1131,7 @@
 
     const titles = {
       inicio: 'Inicio',
+      metas: 'Metas',
       calendario: 'Calendario',
       fechas: 'Fechas',
       ajustes: 'Ajustes'
@@ -1322,6 +1140,7 @@
     document.getElementById('fab-btn').classList.toggle('hidden', target === 'ajustes');
 
     if (target === 'inicio') renderDashboard();
+    if (target === 'metas') renderGoalsView();
     if (target === 'calendario') renderCalendar();
     if (target === 'fechas') renderEventsView();
     if (target === 'ajustes') renderSettings();
@@ -1331,11 +1150,7 @@
   }
 
   function renderHeader() {
-    const isTrial = Boolean(state.licenseStatus?.isTrial);
-    const name = state.license?.name
-      ? `Hola, ${state.license.name}`
-      : (isTrial ? `Prueba gratuita · ${formatActiveDaysText(state.licenseStatus.remainingDays)}` : 'Presupuesto y agenda');
-    document.getElementById('header-subtitle').textContent = name;
+    document.getElementById('header-subtitle').textContent = 'Tu presupuesto y agenda familiar';
     const primaryCode = getDisplayCurrencyCode();
     const secondaryCode = getSecondaryCurrencyCode();
     const toggleBtn = document.getElementById('currency-toggle-btn');
@@ -1344,20 +1159,6 @@
       ? `Cambiar moneda visible a ${getCurrencyButtonLabel(secondaryCode)}`
       : `Moneda visible: ${primaryCode}`;
     toggleBtn.setAttribute('aria-label', `Cambiar moneda visible (actual: ${primaryCode})`);
-
-    // Banner licencia o prueba por vencer
-    const warnBanner = document.getElementById('license-warning-banner');
-    if (state.licenseStatus && state.licenseStatus.valid && state.licenseStatus.remainingDays <= LICENSE_CONFIG.warningDaysThreshold) {
-      const d = state.licenseStatus.remainingDays;
-      const subject = isTrial ? 'Tu período de prueba' : 'Tu licencia';
-      document.getElementById('license-warning-text').textContent =
-        d === 0 ? `${subject} vence hoy. Activa tu licencia.`
-          : d === 1 ? `${subject} vence mañana.`
-            : `${subject} vence en ${d} días.`;
-      warnBanner.classList.remove('hidden');
-    } else {
-      warnBanner.classList.add('hidden');
-    }
   }
 
   function renderDashboard() {
@@ -1399,14 +1200,13 @@
     altEl.classList.toggle('hidden', !showAlt);
     altEl.textContent = showAlt ? formatAltMoney(balanceUsd) : '';
 
-    const primaryInfo = getCurrencyInfo(primaryCode);
     const rateChip = document.getElementById('dash-rate-chip');
     if (primaryCode === 'USD') {
       rateChip.textContent = 'Moneda: USD';
     } else {
       const primaryRate = getRateForCurrency(primaryCode);
       const primaryLabel = getCurrencyButtonLabel(primaryCode);
-      rateChip.textContent = `1 USD = ${Number(primaryRate).toLocaleString(primaryInfo.locale || 'es-VE', { maximumFractionDigits: 2 })} ${primaryLabel}`;
+      rateChip.textContent = `1 USD = ${formatNumber(primaryRate, 0, 2)} ${primaryLabel}`;
     }
 
     const committedEl = document.getElementById('dash-committed-note');
@@ -1420,8 +1220,62 @@
     }
 
     // Starter card si está vacío
-    const isEmpty = state.transactions.length === 0 && state.events.length === 0;
+    const isEmpty = state.transactions.length === 0 && state.events.length === 0 && state.goals.length === 0;
     document.getElementById('starter-card').classList.toggle('hidden', !isEmpty || state.settings.demoDismissed);
+
+    // Resumen de metas de ahorro
+    const dashGoalsEl = document.getElementById('dash-goals-body');
+    if (dashGoalsEl) {
+      if (state.goals.length === 0) {
+        dashGoalsEl.innerHTML = `
+          <div class="empty-state">
+            <span>Aún no tienes metas de ahorro. Crea una y sigue tu avance.</span>
+            <button type="button" class="btn btn-primary btn-sm" data-add-goal>Crear meta</button>
+          </div>`;
+      } else {
+        let totalSavedUsd = 0;
+        let totalTargetUsd = 0;
+        const goalItems = state.goals.map((g) => {
+          const saved = goalSavedUsd(g);
+          const target = Number(g.targetUsd) || 0;
+          totalSavedUsd += saved;
+          totalTargetUsd += target;
+          return { ...g, savedUsd: saved, targetUsd: target };
+        });
+        const overallPct = totalTargetUsd > 0 ? Math.min(100, Math.round((totalSavedUsd / totalTargetUsd) * 100)) : 0;
+        const topGoals = goalItems
+          .slice()
+          .sort((a, b) => {
+            const ra = a.targetUsd > 0 ? a.savedUsd / a.targetUsd : 0;
+            const rb = b.targetUsd > 0 ? b.savedUsd / b.targetUsd : 0;
+            return rb - ra;
+          })
+          .slice(0, 2);
+        dashGoalsEl.innerHTML = `
+          <div class="dash-goal-summary">
+            <div class="budget-row-top">
+              <span class="muted micro-text">Ahorrado en metas</span>
+              <span class="tabular"><strong>${formatMoney(totalSavedUsd)}</strong> <span class="muted">/ ${formatMoney(totalTargetUsd)}</span></span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${overallPct}%; background:var(--primary)"></div></div>
+          </div>
+          ${topGoals.map((g) => {
+            const pct = g.targetUsd > 0 ? Math.min(100, Math.round((g.savedUsd / g.targetUsd) * 100)) : 0;
+            const color = g.color || GOAL_COLORS[0];
+            return `
+              <button type="button" class="dash-goal-row" data-edit-goal="${g.id}">
+                <span class="goal-mini-icon" style="background:${color}">${g.icon || '🎯'}</span>
+                <span class="goal-mini-main">
+                  <span class="goal-mini-top">
+                    <span class="goal-mini-title">${escapeHtml(g.title)}</span>
+                    <span class="goal-mini-pct tabular">${pct}%</span>
+                  </span>
+                  <span class="progress-track"><span class="progress-fill" style="display:block; width:${pct}%; background:${color}"></span></span>
+                </span>
+              </button>`;
+          }).join('')}`;
+      }
+    }
 
     // Próximos 3 eventos / vencimientos
     const upcoming = getUpcomingItems(3, 90);
@@ -1505,7 +1359,7 @@
     const prefix = isIncome ? '+' : '-';
     const badges = [];
     if (tx.isRecurringOccurrence) {
-      badges.push(`<span class="tag tag-primary">↻ Mensual</span>`);
+      badges.push(`<span class="tag tag-primary">↻ ${getRecurrenceLabel(tx)}</span>`);
       if (!isIncome) {
         badges.push(tx.isPaid
           ? `<span class="tag tag-ok">Pagado</span>`
@@ -1522,7 +1376,7 @@
       : '';
 
     const paidActionBtn = showPaidButton && tx.isRecurringOccurrence && !isIncome
-      ? `<button type="button" class="btn btn-secondary btn-sm" data-toggle-paid="${tx.masterId}" data-paid-month="${tx.occurrenceMonthKey}">${tx.isPaid ? 'Marcar pendiente' : 'Marcar pagado'}</button>`
+      ? `<button type="button" class="btn btn-secondary btn-sm" data-toggle-paid="${tx.masterId}" data-paid-month="${tx.paidKey || tx.occurrenceMonthKey}">${tx.isPaid ? 'Marcar pendiente' : 'Marcar pagado'}</button>`
       : '';
 
     return `
@@ -1807,57 +1661,332 @@
     }).join('');
   }
 
-  function renderSettings() {
-    // Licencia o prueba gratuita
-    const lic = state.license;
-    const trial = state.trial;
-    const st = state.licenseStatus;
-    const actionBtn = document.getElementById('open-renew-license-btn');
-    const pill = document.getElementById('settings-license-status');
-    const alertBox = document.getElementById('settings-license-alert');
+  /* ------------------------------------------------------------------------
+     11.b METAS DE AHORRO
+     ------------------------------------------------------------------------- */
+  function goalSavedUsd(goal) {
+    const list = goal && Array.isArray(goal.contributions) ? goal.contributions : [];
+    return list.reduce((acc, c) => acc + (Number(c && c.amountUsd) || 0), 0);
+  }
 
-    if (lic && st && !st.isTrial) {
-      document.getElementById('lic-info-name').textContent = lic.name || '—';
-      document.getElementById('lic-info-email').textContent = lic.email || '—';
-      document.getElementById('lic-info-dates').textContent = `${lic.startDate} → ${lic.endDate}`;
-      document.getElementById('lic-info-days').textContent =
-        st.remainingDays === 0 ? 'Vence hoy' : `${st.remainingDays} ${st.remainingDays === 1 ? 'día' : 'días'}`;
-      document.getElementById('lic-info-id').textContent = `ID: ${lic.licenseId}${lic.phone ? ` · Tel: ${lic.phone}` : ''}`;
-      actionBtn.textContent = 'Renovar o cambiar licencia';
-
-      if (st.remainingDays <= LICENSE_CONFIG.warningDaysThreshold) {
-        pill.textContent = st.remainingDays === 0 ? 'Último día' : 'Por vencer';
-        pill.className = 'status-pill status-warn';
-        document.getElementById('settings-license-alert-text').textContent =
-          st.remainingDays === 0
-            ? 'Tu licencia vence hoy. Renueva tu archivo JSON para no perder acceso.'
-            : `Faltan ${st.remainingDays} ${st.remainingDays === 1 ? 'día' : 'días'} para que venza tu licencia.`;
-        alertBox.classList.remove('hidden');
+  function renderGoalCardHtml(goal) {
+    const saved = Number(goal.savedUsd) || 0;
+    const target = Number(goal.targetUsd) || 0;
+    const pct = target > 0 ? Math.min(100, Math.round((saved / target) * 100)) : 0;
+    const remaining = Math.max(0, target - saved);
+    const done = target > 0 && saved >= target;
+    const color = goal.color || GOAL_COLORS[0];
+    const icon = goal.icon || '🎯';
+    const today = getTodayLocalStr();
+    let deadlineHtml = '<span class="muted micro-text">Sin fecha límite</span>';
+    let suggestionHtml = '';
+    if (goal.targetDate) {
+      const daysLeft = diffDaysLocal(today, goal.targetDate);
+      if (daysLeft >= 0) {
+        deadlineHtml = `<span class="muted micro-text">Meta para ${formatShortDate(goal.targetDate)} · ${daysLeft === 0 ? 'es hoy' : `faltan ${daysLeft} días`}</span>`;
+        if (!done && remaining > 0) {
+          const monthsLeft = Math.max(1, Math.ceil(Math.max(1, daysLeft) / 30));
+          suggestionHtml = `<span class="goal-suggestion">Ahorra ${formatMoney(remaining / monthsLeft)} al mes para lograrlo</span>`;
+        }
       } else {
-        pill.textContent = 'Activa';
-        pill.className = 'status-pill status-ok';
-        alertBox.classList.add('hidden');
+        deadlineHtml = `<span class="muted micro-text">Fecha límite: ${formatShortDate(goal.targetDate)} (vencida)</span>`;
       }
-    } else if (trial && st) {
-      document.getElementById('lic-info-name').textContent = 'Modo prueba';
-      document.getElementById('lic-info-email').textContent = 'Sin licencia vinculada';
-      document.getElementById('lic-info-dates').textContent = `${trial.startDate} → ${trial.endDate}`;
-      document.getElementById('lic-info-days').textContent =
-        st.remainingDays === 0 ? 'Último día' : `${st.remainingDays} ${st.remainingDays === 1 ? 'día' : 'días'}`;
-      document.getElementById('lic-info-id').textContent = `Prueba por defecto de ${trial.daysTotal || 5} días. Activa tu licencia JSON para acceso permanente.`;
-      actionBtn.textContent = 'Activar licencia';
+    }
+    const contribsCount = Array.isArray(goal.contributions) ? goal.contributions.length : 0;
+    return `
+      <article class="goal-card ${done ? 'goal-done' : ''}">
+        <div class="goal-card-top" role="button" tabindex="0" data-edit-goal="${goal.id}">
+          <span class="item-icon goal-icon-bg" style="background:${color}">${icon}</span>
+          <div class="item-main">
+            <span class="item-title">${escapeHtml(goal.title)}</span>
+            ${deadlineHtml}
+          </div>
+          ${done ? '<span class="tag tag-ok">✓ Lograda</span>' : `<span class="tag">${pct}%</span>`}
+        </div>
+        <div class="goal-amounts tabular">
+          <span><strong>${formatMoney(saved)}</strong> <span class="muted">de ${formatMoney(target)}</span></span>
+          <span class="goal-remaining ${done ? 'done' : ''}">${done ? 'Meta completada 🎉' : `Faltan ${formatMoney(remaining)}`}</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${done ? 'progress-ok' : ''}" style="width:${pct}%; ${done ? '' : `background:${color}`}"></div></div>
+        ${suggestionHtml}
+        ${goal.notes ? `<p class="muted micro-text goal-notes-text">${escapeHtml(goal.notes)}</p>` : ''}
+        <div class="goal-card-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-add-contrib="${goal.id}">+ Abonar</button>
+          ${contribsCount > 0 ? `<button type="button" class="btn btn-secondary btn-sm" data-goal-history="${goal.id}">Abonos (${contribsCount})</button>` : ''}
+          <button type="button" class="btn-link" data-edit-goal="${goal.id}">Editar</button>
+        </div>
+      </article>`;
+  }
 
-      pill.textContent = st.remainingDays <= LICENSE_CONFIG.warningDaysThreshold
-        ? (st.remainingDays === 0 ? 'Último día' : 'Prueba por vencer')
-        : 'Prueba activa';
-      pill.className = 'status-pill status-warn';
-      document.getElementById('settings-license-alert-text').textContent =
-        st.remainingDays === 0
-          ? 'Hoy finaliza tu prueba gratuita. Activa tu archivo JSON de licencia para no perder acceso.'
-          : `Estás usando la app en modo prueba (${st.remainingDays} ${st.remainingDays === 1 ? 'día' : 'días'} activos). Activa tu licencia JSON cuando la tengas.`;
-      alertBox.classList.remove('hidden');
+  function renderGoalsView() {
+    const listEl = document.getElementById('goals-list');
+    const summaryEl = document.getElementById('metas-summary');
+    if (!listEl || !summaryEl) return;
+
+    let totalTarget = 0;
+    let totalSaved = 0;
+    let completed = 0;
+    const enriched = state.goals.map((g) => {
+      const saved = goalSavedUsd(g);
+      const target = Number(g.targetUsd) || 0;
+      totalTarget += target;
+      totalSaved += saved;
+      const done = target > 0 && saved >= target;
+      if (done) completed += 1;
+      return { ...g, savedUsd: saved, targetUsd: target, done };
+    });
+
+    const overallPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+    summaryEl.innerHTML = `
+      <article class="card metas-summary-card">
+        <div class="metas-summary-top">
+          <div>
+            <span class="muted micro-text">Ahorrado para tus metas</span>
+            <strong class="metas-total tabular">${formatMoney(totalSaved)}</strong>
+            <span class="muted micro-text tabular">de ${formatMoney(totalTarget)}</span>
+          </div>
+          <span class="status-pill ${overallPct >= 100 && totalTarget > 0 ? 'status-ok' : ''}">${overallPct}%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${overallPct >= 100 && totalTarget > 0 ? 'progress-ok' : ''}" style="width:${overallPct}%; ${overallPct >= 100 && totalTarget > 0 ? '' : 'background:var(--primary)'}"></div></div>
+        <div class="metas-summary-meta">
+          <span>${enriched.length} ${enriched.length === 1 ? 'meta' : 'metas'}</span>
+          <span>${completed} ${completed === 1 ? 'completada' : 'completadas'}</span>
+        </div>
+      </article>`;
+
+    if (enriched.length === 0) {
+      listEl.innerHTML = `
+        <div class="card empty-state">
+          <span>Aún no tienes metas de ahorro. Crea una para un viaje, emergencias o ese sueño pendiente.</span>
+          <button type="button" class="btn btn-primary btn-sm" data-add-goal>Crear mi primera meta</button>
+        </div>`;
+      return;
     }
 
+    enriched.sort((a, b) =>
+      Number(a.done) - Number(b.done) ||
+      (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31') ||
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
+    listEl.innerHTML = enriched.map(renderGoalCardHtml).join('');
+  }
+
+  function populateGoalIconSelect() {
+    const sel = document.getElementById('goal-icon');
+    if (!sel) return;
+    sel.innerHTML = GOAL_ICONS.map((i) => `<option value="${i.id}">${i.id} ${escapeHtml(i.label)}</option>`).join('');
+  }
+
+  function populateGoalColorPicker() {
+    const wrap = document.getElementById('goal-color-picker');
+    if (!wrap) return;
+    wrap.innerHTML = GOAL_COLORS.map((c) =>
+      `<button type="button" class="color-swatch" data-goal-color="${c}" style="background:${c}" aria-label="Color ${c}"></button>`
+    ).join('');
+  }
+
+  function setGoalFormColor(color) {
+    const chosen = GOAL_COLORS.includes(color) ? color : GOAL_COLORS[0];
+    const hidden = document.getElementById('goal-color');
+    if (hidden) hidden.value = chosen;
+    document.querySelectorAll('#goal-color-picker .color-swatch').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.goalColor === chosen);
+    });
+  }
+
+  function openGoalModal(goal = null) {
+    const form = document.getElementById('goal-form');
+    if (!form) return;
+    form.reset();
+    document.getElementById('goal-id').value = goal ? goal.id : '';
+    populateEntryCurrencySelect('goal-currency');
+    populateGoalIconSelect();
+    populateGoalColorPicker();
+    document.getElementById('goal-modal-title').textContent = goal ? 'Editar meta' : 'Nueva meta';
+    document.getElementById('goal-delete-btn').classList.toggle('hidden', !goal);
+
+    if (goal) {
+      const displayCode = getDisplayCurrencyCode();
+      const cur = goal.origCurrency ? normalizeCurrencyCode(goal.origCurrency, displayCode) : displayCode;
+      const targetNum = Number(goal.origTarget) > 0
+        ? Number(goal.origTarget)
+        : convertFromUsd(Number(goal.targetUsd) || 0, cur);
+      document.getElementById('goal-title').value = goal.title || '';
+      document.getElementById('goal-currency').value = cur;
+      document.getElementById('goal-target').value = formatInputAmount(targetNum, cur);
+      document.getElementById('goal-date').value = goal.targetDate || '';
+      document.getElementById('goal-icon').value = GOAL_ICONS.some((i) => i.id === goal.icon) ? goal.icon : '🎯';
+      document.getElementById('goal-notes').value = goal.notes || '';
+      setGoalFormColor(goal.color || GOAL_COLORS[0]);
+    } else {
+      document.getElementById('goal-currency').value = getDisplayCurrencyCode();
+      document.getElementById('goal-date').value = '';
+      document.getElementById('goal-icon').value = '🎯';
+      setGoalFormColor(GOAL_COLORS[0]);
+    }
+    openModal('goal-modal');
+  }
+
+  async function saveGoalFromForm(e) {
+    e.preventDefault();
+    const id = document.getElementById('goal-id').value || generateId();
+    const title = document.getElementById('goal-title').value.trim();
+    const targetRaw = parseNumberInput(document.getElementById('goal-target').value);
+    const currency = normalizeCurrencyCode(document.getElementById('goal-currency').value, getDisplayCurrencyCode());
+    const targetDate = document.getElementById('goal-date').value || '';
+    const icon = document.getElementById('goal-icon').value || '🎯';
+    const color = document.getElementById('goal-color').value || GOAL_COLORS[0];
+    const notes = document.getElementById('goal-notes').value.trim();
+
+    if (!title) {
+      showToast('Escribe un nombre para tu meta.', 'warning');
+      return;
+    }
+    if (!Number.isFinite(targetRaw) || targetRaw <= 0) {
+      showToast('Ingresa un monto objetivo mayor a cero.', 'warning');
+      return;
+    }
+    if (targetDate && !parseDateStr(targetDate)) {
+      showToast('Selecciona una fecha límite válida.', 'warning');
+      return;
+    }
+
+    const existing = state.goals.find((g) => g.id === id);
+    const rate = getRateForCurrency(currency);
+    const targetUsd = Number(toUsdBase(targetRaw, currency, rate).toFixed(6));
+
+    const record = {
+      id,
+      title,
+      targetUsd,
+      origTarget: targetRaw,
+      origCurrency: currency,
+      targetDate,
+      icon,
+      color,
+      notes,
+      contributions: existing && Array.isArray(existing.contributions) ? existing.contributions : [],
+      createdAt: existing ? existing.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    await db.put('goals', record);
+    if (existing) {
+      const idx = state.goals.findIndex((g) => g.id === id);
+      state.goals[idx] = record;
+    } else {
+      state.goals.push(record);
+    }
+
+    closeModal('goal-modal');
+    showToast(existing ? 'Meta actualizada.' : 'Meta creada. ¡A por ella!', 'success');
+    renderAll();
+  }
+
+  function openContributionModal(goalId) {
+    const goal = state.goals.find((g) => g.id === goalId);
+    if (!goal) return;
+    document.getElementById('goal-contrib-form').reset();
+    populateEntryCurrencySelect('goal-contrib-currency');
+    document.getElementById('goal-contrib-id').value = goal.id;
+    const saved = goalSavedUsd(goal);
+    const remaining = Math.max(0, (Number(goal.targetUsd) || 0) - saved);
+    document.getElementById('goal-contrib-subtitle').textContent =
+      `${goal.icon || '🎯'} ${goal.title} · Faltan ${formatMoney(remaining)}`;
+    document.getElementById('goal-contrib-date').value = getTodayLocalStr();
+    const cur = goal.origCurrency
+      ? normalizeCurrencyCode(goal.origCurrency, getDisplayCurrencyCode())
+      : getDisplayCurrencyCode();
+    document.getElementById('goal-contrib-currency').value = cur;
+    openModal('goal-contrib-modal');
+  }
+
+  async function saveContributionFromForm(e) {
+    e.preventDefault();
+    const goalId = document.getElementById('goal-contrib-id').value;
+    const goal = state.goals.find((g) => g.id === goalId);
+    if (!goal) return;
+
+    const amountRaw = parseNumberInput(document.getElementById('goal-contrib-amount').value);
+    const currency = normalizeCurrencyCode(document.getElementById('goal-contrib-currency').value, getDisplayCurrencyCode());
+    const date = document.getElementById('goal-contrib-date').value;
+    const note = document.getElementById('goal-contrib-note').value.trim();
+
+    if (!Number.isFinite(amountRaw) || amountRaw <= 0) {
+      showToast('Ingresa un monto mayor a cero.', 'warning');
+      return;
+    }
+    if (!parseDateStr(date)) {
+      showToast('Selecciona una fecha válida.', 'warning');
+      return;
+    }
+
+    const rate = getRateForCurrency(currency);
+    const amountUsd = Number(toUsdBase(amountRaw, currency, rate).toFixed(6));
+    const targetUsd = Number(goal.targetUsd) || 0;
+    const wasDone = targetUsd > 0 && goalSavedUsd(goal) >= targetUsd;
+
+    if (!Array.isArray(goal.contributions)) goal.contributions = [];
+    goal.contributions.push({
+      id: generateId(),
+      amountUsd,
+      origAmount: amountRaw,
+      origCurrency: currency,
+      origRate: rate,
+      date,
+      note,
+      createdAt: new Date().toISOString()
+    });
+    goal.updatedAt = new Date().toISOString();
+    await db.put('goals', { ...goal });
+
+    closeModal('goal-contrib-modal');
+    const nowDone = targetUsd > 0 && goalSavedUsd(goal) >= targetUsd;
+    showToast(!wasDone && nowDone ? '🎉 ¡Meta completada! Abono registrado.' : 'Abono registrado.', 'success');
+    renderAll();
+  }
+
+  function openGoalHistory(goalId) {
+    const goal = state.goals.find((g) => g.id === goalId);
+    if (!goal) return;
+    const contribs = (Array.isArray(goal.contributions) ? goal.contributions.slice() : [])
+      .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+    document.getElementById('goal-history-title').textContent = `Abonos · ${goal.title}`;
+    const body = document.getElementById('goal-history-body');
+
+    if (contribs.length === 0) {
+      body.innerHTML = '<div class="empty-state"><span>Esta meta todavía no tiene abonos registrados.</span></div>';
+    } else {
+      const displayCode = getDisplayCurrencyCode();
+      body.innerHTML = contribs.map((c) => {
+        const cur = normalizeCurrencyCode(c.origCurrency || 'USD', 'USD');
+        const origLine = cur !== displayCode && Number(c.origAmount) > 0
+          ? `<span>Orig: ${escapeHtml(formatCurrencyValue(c.origAmount, cur))}</span>`
+          : '';
+        return `
+          <div class="list-item">
+            <span class="item-icon" style="background:${goal.color || GOAL_COLORS[0]}">+</span>
+            <div class="item-main">
+              <span class="item-title">${formatMoney(c.amountUsd)}</span>
+              <span class="item-sub">
+                <span>${formatShortDate(c.date)}</span>
+                ${c.note ? `<span>· ${escapeHtml(c.note)}</span>` : ''}
+                ${origLine}
+              </span>
+              <div class="day-item-actions">
+                <button type="button" class="btn btn-danger-outline btn-sm" data-delete-contrib="${c.id}" data-contrib-goal="${goal.id}">Eliminar</button>
+              </div>
+            </div>
+            <div class="item-right">
+              <span class="item-amount income tabular">+${formatMoney(c.amountUsd)}</span>
+            </div>
+          </div>`;
+      }).join('');
+    }
+    openModal('goal-history-modal');
+  }
+
+  function renderSettings() {
     // Monedas y tasas (todas las monedas de Latinoamérica)
     populateLocalCurrencySelect();
     syncCurrencyOptionLabels();
@@ -1870,7 +1999,7 @@
     document.getElementById('setting-secondary-currency').value = secondaryCode || 'NONE';
     document.getElementById('setting-local-code').value = localLabel;
     const localRateInput = document.getElementById('setting-exchange-rate');
-    localRateInput.value = Number(getRateForCurrency(localInfo.code).toFixed(4));
+    localRateInput.value = formatPlainDecimal(getRateForCurrency(localInfo.code), 4);
     localRateInput.disabled = localInfo.code === 'USD';
     const rateLabel = document.getElementById('setting-rate-label');
     if (rateLabel) {
@@ -1894,14 +2023,13 @@
           <label for="budget-input-${cat.id}">
             <span class="color-dot" style="background:${cat.color}"></span>${cat.label}
           </label>
-          <input type="number" id="budget-input-${cat.id}" data-budget-cat="${cat.id}" step="0.01" min="0" inputmode="decimal" value="${valDisplay > 0 ? Number(valDisplay.toFixed(2)) : ''}" placeholder="0.00" />
+          <input type="text" id="budget-input-${cat.id}" data-budget-cat="${cat.id}" inputmode="decimal" autocomplete="off" value="${valDisplay > 0 ? formatNumber(valDisplay, 0, 2) : ''}" placeholder="0,00" />
         </div>`;
     }).join('');
 
     // Notificaciones
     document.getElementById('setting-notif-bills').checked = Boolean(state.settings.notifBills);
     document.getElementById('setting-notif-events').checked = Boolean(state.settings.notifEvents);
-    document.getElementById('setting-notif-license').checked = Boolean(state.settings.notifLicense);
     updateNotificationPermissionUI();
 
     // Respaldo
@@ -1942,6 +2070,7 @@
   function renderAll() {
     renderHeader();
     if (state.activeTab === 'inicio') renderDashboard();
+    if (state.activeTab === 'metas') renderGoalsView();
     if (state.activeTab === 'calendario') renderCalendar();
     if (state.activeTab === 'fechas') renderEventsView();
     if (state.activeTab === 'ajustes') renderSettings();
@@ -1951,11 +2080,48 @@
   /* ------------------------------------------------------------------------
      12. FORMULARIOS: TRANSACCIONES Y EVENTOS
      ------------------------------------------------------------------------- */
+  function updateRecurrenceUI() {
+    const fields = document.getElementById('tx-recurrence-fields');
+    if (!fields) return;
+    const type = getSelectedTxType();
+    const recurring = document.getElementById('tx-recurring').checked;
+    const recurType = document.getElementById('tx-recurrence-type').value || 'monthly';
+    const daysRow = document.getElementById('tx-recurring-days-row');
+    const day2Field = document.getElementById('tx-recurring-day2-field');
+    const every30Hint = document.getElementById('tx-every30-hint');
+    const recurringHint = document.getElementById('tx-recurring-hint');
+    const day1Label = document.getElementById('tx-recurring-day-label');
+
+    document.getElementById('tx-recurring-label').textContent = type === 'income'
+      ? 'Repetir este ingreso (recurrencia)'
+      : 'Repetir este gasto (recurrencia)';
+
+    fields.classList.toggle('hidden', !recurring);
+    if (!recurring) return;
+
+    const isEvery30 = recurType === 'every30';
+    const isBiweekly = recurType === 'biweekly';
+    daysRow.classList.toggle('hidden', isEvery30);
+    daysRow.classList.toggle('single', !isBiweekly);
+    day2Field.classList.toggle('hidden', !isBiweekly);
+    every30Hint.classList.toggle('hidden', !isEvery30);
+    recurringHint.classList.toggle('hidden', isEvery30);
+
+    if (isBiweekly) {
+      day1Label.textContent = 'Primer día del mes (1 al 31)';
+    } else {
+      day1Label.textContent = type === 'income'
+        ? 'Día de cobro mensual (1 al 31)'
+        : 'Día de pago mensual (1 al 31)';
+    }
+  }
+
   function setTxTypeUI(type) {
     document.querySelectorAll('#tx-type-toggle button').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.txType === type);
     });
     document.getElementById('tx-category-field').classList.toggle('hidden', type === 'income');
+    updateRecurrenceUI();
   }
 
   function getSelectedTxType() {
@@ -1982,36 +2148,40 @@
       const origAmountNum = Number(tx.origAmount);
       const hasOrigAmount = Boolean(tx.origCurrency) && Number.isFinite(origAmountNum) && origAmountNum > 0;
       const showAmt = hasOrigAmount ? origAmountNum : convertFromUsd(tx.amountUsd, useCur);
-      document.getElementById('tx-amount').value = Number(showAmt.toFixed(2));
+      document.getElementById('tx-amount').value = formatInputAmount(showAmt, useCur);
       document.getElementById('tx-currency').value = useCur;
       document.getElementById('tx-category').value = tx.category || 'hogar';
       document.getElementById('tx-date').value = tx.date || getTodayLocalStr();
       document.getElementById('tx-recurring').checked = Boolean(tx.recurring);
+      document.getElementById('tx-recurrence-type').value = getRecurrenceType(tx);
       document.getElementById('tx-recurring-day').value = tx.recurringDay || (parseDateStr(tx.date)?.day || 1);
-      document.getElementById('tx-recurring-day-field').classList.toggle('hidden', !tx.recurring);
+      document.getElementById('tx-recurring-day2').value = tx.recurringDay2 || 30;
       document.getElementById('tx-notes').value = tx.notes || '';
     } else {
       const targetDate = defaultDate || getTodayLocalStr();
       document.getElementById('tx-date').value = targetDate;
       document.getElementById('tx-currency').value = displayCode;
+      document.getElementById('tx-recurrence-type').value = 'monthly';
       document.getElementById('tx-recurring-day').value = parseDateStr(targetDate)?.day || 1;
-      document.getElementById('tx-recurring-day-field').classList.add('hidden');
+      document.getElementById('tx-recurring-day2').value = 30;
+      document.getElementById('tx-recurring').checked = false;
       if (prefill) {
         if (prefill.title) document.getElementById('tx-title').value = prefill.title;
         const prefillCur = prefill.currency ? normalizeCurrencyCode(prefill.currency, displayCode) : displayCode;
         const prefillAmount = Number(prefill.amount);
         if (prefill.amount && Number.isFinite(prefillAmount) && prefillAmount > 0) {
           document.getElementById('tx-currency').value = prefillCur;
-          document.getElementById('tx-amount').value = Number(prefillAmount.toFixed(2));
+          document.getElementById('tx-amount').value = formatInputAmount(prefillAmount, prefillCur);
         } else if (prefill.amountUsd) {
           document.getElementById('tx-currency').value = prefillCur;
-          document.getElementById('tx-amount').value = Number(convertFromUsd(prefill.amountUsd, prefillCur).toFixed(2));
+          document.getElementById('tx-amount').value = formatInputAmount(convertFromUsd(prefill.amountUsd, prefillCur), prefillCur);
         }
         if (prefill.category) document.getElementById('tx-category').value = prefill.category;
         if (prefill.notes) document.getElementById('tx-notes').value = prefill.notes;
       }
     }
 
+    updateRecurrenceUI();
     openModal('tx-modal');
   }
 
@@ -2020,12 +2190,15 @@
     const id = document.getElementById('tx-id').value || generateId();
     const type = getSelectedTxType();
     const title = document.getElementById('tx-title').value.trim();
-    const amountRaw = Number(document.getElementById('tx-amount').value);
+    const amountRaw = parseNumberInput(document.getElementById('tx-amount').value);
     const currency = normalizeCurrencyCode(document.getElementById('tx-currency').value, getDisplayCurrencyCode());
     const category = type === 'income' ? 'ingreso' : document.getElementById('tx-category').value;
     const date = document.getElementById('tx-date').value;
     const recurring = document.getElementById('tx-recurring').checked;
-    const recurringDay = Math.min(31, Math.max(1, Number(document.getElementById('tx-recurring-day').value) || parseDateStr(date)?.day || 1));
+    const recurrenceType = recurring ? (document.getElementById('tx-recurrence-type').value || 'monthly') : null;
+    const fallbackDay = parseDateStr(date)?.day || 1;
+    const recurringDay = Math.min(31, Math.max(1, Number(document.getElementById('tx-recurring-day').value) || fallbackDay));
+    const recurringDay2 = Math.min(31, Math.max(1, Number(document.getElementById('tx-recurring-day2').value) || 30));
     const notes = document.getElementById('tx-notes').value.trim();
     const linkedEventId = document.getElementById('tx-linked-event-id').value || null;
 
@@ -2057,7 +2230,9 @@
       category,
       date,
       recurring,
+      recurrenceType,
       recurringDay: recurring ? recurringDay : null,
+      recurringDay2: recurring && recurrenceType === 'biweekly' ? recurringDay2 : null,
       paidMonths: existing && Array.isArray(existing.paidMonths) ? existing.paidMonths : [],
       linkedEventId,
       notes,
@@ -2119,7 +2294,7 @@
       const showBudget = Number(ev.estimatedBudgetUsd) > 0
         ? (hasOrigBudget ? origBudgetNum : convertFromUsd(ev.estimatedBudgetUsd, useCur))
         : 0;
-      document.getElementById('event-budget').value = showBudget > 0 ? Number(showBudget.toFixed(2)) : '';
+      document.getElementById('event-budget').value = showBudget > 0 ? formatInputAmount(showBudget, useCur) : '';
       document.getElementById('event-currency').value = useCur;
       document.getElementById('event-budget-category').value = ev.budgetCategory || 'otros';
       document.getElementById('event-notes').value = ev.notes || '';
@@ -2140,7 +2315,8 @@
     const title = document.getElementById('event-title').value.trim();
     const date = document.getElementById('event-date').value;
     const annual = kind === 'birthday' ? true : document.getElementById('event-annual').checked;
-    const budgetRaw = Number(document.getElementById('event-budget').value) || 0;
+    const parsedBudget = parseNumberInput(document.getElementById('event-budget').value);
+    const budgetRaw = Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : 0;
     const currency = normalizeCurrencyCode(document.getElementById('event-currency').value, getDisplayCurrencyCode());
     const budgetCategory = document.getElementById('event-budget-category').value;
     const notes = document.getElementById('event-notes').value.trim();
@@ -2197,11 +2373,11 @@
     const today = getTodayLocalStr();
     const payload = {
       app: 'respiro',
-      schemaVersion: 1,
+      schemaVersion: 2,
       exportedAt: new Date().toISOString(),
-      // Nota de seguridad: la licencia NO se incluye en el respaldo portable.
       transactions: state.transactions,
       events: state.events,
+      goals: state.goals,
       budgets: state.budgets,
       settings: state.settings
     };
@@ -2236,6 +2412,8 @@
       return;
     }
 
+    if (!Array.isArray(data.goals)) data.goals = [];
+
     const bdaysCount = data.events.filter((e) => e && e.kind === 'birthday').length;
     const importantCount = data.events.filter((e) => e && e.kind !== 'birthday').length;
     const budgetsCount = data.budgets && typeof data.budgets === 'object'
@@ -2250,8 +2428,8 @@
     document.getElementById('backup-stats-grid').innerHTML = `
       <div class="backup-stat"><strong class="tabular">${data.transactions.length}</strong><span>Movimientos</span></div>
       <div class="backup-stat"><strong class="tabular">${budgetsCount}</strong><span>Presupuestos activos</span></div>
-      <div class="backup-stat"><strong class="tabular">${bdaysCount}</strong><span>Cumpleaños</span></div>
-      <div class="backup-stat"><strong class="tabular">${importantCount}</strong><span>Fechas importantes</span></div>
+      <div class="backup-stat"><strong class="tabular">${data.goals.length}</strong><span>Metas de ahorro</span></div>
+      <div class="backup-stat"><strong class="tabular">${bdaysCount + importantCount}</strong><span>Fechas y cumpleaños</span></div>
     `;
 
     openModal('backup-preview-modal');
@@ -2264,10 +2442,12 @@
     if (mode === 'replace') {
       await db.clearStore('transactions');
       await db.clearStore('events');
+      await db.clearStore('goals');
       await db.clearStore('budgets');
 
       state.transactions = data.transactions.filter((t) => t && t.id && t.date);
       state.events = data.events.filter((ev) => ev && ev.id && ev.date);
+      state.goals = (Array.isArray(data.goals) ? data.goals : []).filter((g) => g && g.id && g.title);
       state.budgets = { ...DEFAULT_BUDGETS, ...(data.budgets || {}) };
       if (data.settings && typeof data.settings === 'object') {
         state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
@@ -2276,6 +2456,7 @@
 
       for (const tx of state.transactions) await db.put('transactions', tx);
       for (const ev of state.events) await db.put('events', ev);
+      for (const g of state.goals) await db.put('goals', g);
       for (const [cat, limit] of Object.entries(state.budgets)) {
         if (CATEGORIES[cat]) await db.put('budgets', { category: cat, limitUsd: Number(limit) || 0 });
       }
@@ -2306,6 +2487,17 @@
         }
       }
 
+      const goalIds = new Set(state.goals.map((g) => g.id));
+      let addedGoals = 0;
+      for (const g of (Array.isArray(data.goals) ? data.goals : [])) {
+        if (g && g.id && g.title && !goalIds.has(g.id)) {
+          state.goals.push(g);
+          goalIds.add(g.id);
+          await db.put('goals', g);
+          addedGoals += 1;
+        }
+      }
+
       if (data.budgets && typeof data.budgets === 'object') {
         for (const [cat, limit] of Object.entries(data.budgets)) {
           if (CATEGORIES[cat] && !(Number(state.budgets[cat]) > 0) && Number(limit) > 0) {
@@ -2315,7 +2507,7 @@
         }
       }
 
-      showToast(`Fusión lista: +${addedTx} movimientos y +${addedEv} fechas.`, 'success');
+      showToast(`Fusión lista: +${addedTx} movimientos, +${addedEv} fechas y +${addedGoals} metas.`, 'success');
     }
 
     state.pendingBackup = null;
@@ -2339,7 +2531,8 @@
 
     const demoBudgets = { hogar: 450, pareja: 120, hijos: 180, personal: 80, otros: 60 };
     const demoTxs = [
-      { id: generateId(), type: 'income',  title: 'Salario mensual',         amountUsd: 1200, origAmount: 1200, origCurrency: 'USD', origRate: 1, category: 'ingreso', date: toDateStr(y, m, 1), recurring: true, recurringDay: 1, paidMonths: [monthKeyOf(y, m)], notes: 'Nómina principal', createdAt: nowIso },
+      { id: generateId(), type: 'income',  title: 'Salario quincenal',       amountUsd: 600,  origAmount: 600,  origCurrency: 'USD', origRate: 1, category: 'ingreso', date: toDateStr(y, m, 1), recurring: true, recurrenceType: 'biweekly', recurringDay: 15, recurringDay2: 30, paidMonths: [], notes: 'Cobro en quincenas (días 15 y 30)', createdAt: nowIso },
+      { id: generateId(), type: 'income',  title: 'Trabajo independiente',   amountUsd: 90,   origAmount: 90,   origCurrency: 'USD', origRate: 1, category: 'ingreso', date: toDateStr(y, m, 1), recurring: true, recurrenceType: 'every30', recurringDay: null, recurringDay2: null, paidMonths: [], notes: 'Ingreso extra cada 30 días', createdAt: nowIso },
       { id: generateId(), type: 'expense', title: 'Alquiler / Condominio',   amountUsd: 260,  origAmount: 260,  origCurrency: 'USD', origRate: 1, category: 'hogar',   date: toDateStr(y, m, Math.min(28, todayP.day + 1)), recurring: true, recurringDay: Math.min(28, todayP.day + 1), paidMonths: [], notes: 'Pago fijo mensual', createdAt: nowIso },
       { id: generateId(), type: 'expense', title: 'Mercado semanal',         amountUsd: 118,  origAmount: 118,  origCurrency: 'USD', origRate: 1, category: 'hogar',   date: addDays(-2), recurring: false, recurringDay: null, paidMonths: [], notes: 'Frutas, verduras y despensa', createdAt: nowIso },
       { id: generateId(), type: 'expense', title: 'Cena de pareja',          amountUsd: 48,   origAmount: 48,   origCurrency: 'USD', origRate: 1, category: 'pareja',  date: addDays(-1), recurring: false, recurringDay: null, paidMonths: [], notes: '', createdAt: nowIso },
@@ -2354,6 +2547,42 @@
       { id: generateId(), kind: 'birthday',  title: 'Mamá',                    date: `${y - 58}-${pad2(new Date(y, m, todayP.day + 22).getMonth() + 1)}-${pad2(new Date(y, m, todayP.day + 22).getDate())}`, annual: true, estimatedBudgetUsd: 40, origBudget: 40, origCurrency: 'USD', budgetCategory: 'otros', notes: 'Flores y almuerzo familiar', createdAt: nowIso }
     ];
 
+    const demoGoals = [
+      {
+        id: generateId(),
+        title: 'Fondo de emergencia',
+        targetUsd: 1000,
+        origTarget: 1000,
+        origCurrency: 'USD',
+        targetDate: addDays(150),
+        icon: '🛟',
+        color: '#0f766e',
+        notes: 'Cubrir 3 meses de gastos básicos',
+        contributions: [
+          { id: generateId(), amountUsd: 150, origAmount: 150, origCurrency: 'USD', origRate: 1, date: addDays(-25), note: 'Primer abono', createdAt: nowIso },
+          { id: generateId(), amountUsd: 200, origAmount: 200, origCurrency: 'USD', origRate: 1, date: addDays(-5), note: 'Quincena', createdAt: nowIso }
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      },
+      {
+        id: generateId(),
+        title: 'Viaje en familia',
+        targetUsd: 600,
+        origTarget: 600,
+        origCurrency: 'USD',
+        targetDate: addDays(120),
+        icon: '✈️',
+        color: '#2563eb',
+        notes: 'Pasajes y hospedaje',
+        contributions: [
+          { id: generateId(), amountUsd: 120, origAmount: 120, origCurrency: 'USD', origRate: 1, date: addDays(-10), note: 'Ahorro inicial', createdAt: nowIso }
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      }
+    ];
+
     for (const [cat, lim] of Object.entries(demoBudgets)) {
       state.budgets[cat] = lim;
       await db.put('budgets', { category: cat, limitUsd: lim });
@@ -2366,6 +2595,10 @@
       state.events.push(ev);
       await db.put('events', ev);
     }
+    for (const g of demoGoals) {
+      state.goals.push(g);
+      await db.put('goals', g);
+    }
 
     state.settings.demoDismissed = true;
     await db.put('meta', { key: 'settings', value: state.settings });
@@ -2375,93 +2608,19 @@
   }
 
   /* ------------------------------------------------------------------------
-     15. PANTALLA DE BIENVENIDA, ACTIVACIÓN Y RENOVACIÓN DE LICENCIA
+     15. PANTALLA DE BIENVENIDA (LOGIN LOCAL)
      ------------------------------------------------------------------------- */
   function showWelcomeScreen() {
     document.getElementById('boot-loader').classList.add('hidden');
     document.getElementById('app-shell').classList.add('hidden');
-    document.getElementById('license-screen').classList.add('hidden');
     document.getElementById('welcome-screen').classList.remove('hidden');
-
-    const st = state.licenseStatus;
-    const isTrial = Boolean(st?.isTrial);
-    const days = st ? st.remainingDays : 0;
-    const daysText = formatActiveDaysText(days);
-
-    const pill = document.getElementById('welcome-status-pill');
-    const title = document.getElementById('welcome-title');
-    const enterChip = document.getElementById('welcome-days-chip');
-    const licBtn = document.getElementById('welcome-license-btn');
-
-    enterChip.textContent = daysText;
-
-    if (isTrial) {
-      title.textContent = 'Bienvenido a Respiro';
-      pill.textContent = `Prueba activa · ${daysText}`;
-      pill.className = `welcome-pill ${days <= LICENSE_CONFIG.warningDaysThreshold ? 'is-warn' : ''}`;
-      licBtn.textContent = 'Activar licencia';
-    } else {
-      title.textContent = state.license?.name ? `¡Hola, ${state.license.name}!` : 'Bienvenido a Respiro';
-      pill.textContent = `Licencia activa · ${daysText}`;
-      pill.className = `welcome-pill ${days <= LICENSE_CONFIG.warningDaysThreshold ? 'is-warn' : 'is-ok'}`;
-      licBtn.textContent = 'Cambiar o renovar licencia';
-    }
-  }
-
-  function showLicenseScreen(reasonText = '', allowBack = false) {
-    document.getElementById('boot-loader').classList.add('hidden');
-    document.getElementById('app-shell').classList.add('hidden');
-    document.getElementById('welcome-screen').classList.add('hidden');
-    document.getElementById('license-screen').classList.remove('hidden');
-
-    const backBtn = document.getElementById('license-back-btn');
-    if (backBtn) backBtn.classList.toggle('hidden', !allowBack);
-
-    const notice = document.getElementById('license-lock-notice');
-    const title = document.getElementById('license-screen-title');
-    if (reasonText) {
-      document.getElementById('license-lock-notice-text').textContent = reasonText;
-      notice.classList.remove('hidden');
-      title.textContent = allowBack ? 'Activa tu licencia' : 'Licencia requerida';
-    } else {
-      notice.classList.add('hidden');
-      title.textContent = 'Activa tu licencia';
-    }
   }
 
   function showAppShell() {
     document.getElementById('boot-loader').classList.add('hidden');
     document.getElementById('welcome-screen').classList.add('hidden');
-    document.getElementById('license-screen').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     renderAll();
-  }
-
-  async function handleLicenseSubmit(rawJson, email, errorBoxId, errorTextId, onSuccess) {
-    const errBox = document.getElementById(errorBoxId);
-    const errText = document.getElementById(errorTextId);
-    errBox.classList.add('hidden');
-
-    let parsed;
-    try {
-      parsed = JSON.parse(rawJson.trim());
-    } catch (_e) {
-      errText.textContent = 'El código JSON tiene errores de formato. Verifica comillas y llaves.';
-      errBox.classList.remove('hidden');
-      return;
-    }
-
-    const result = await validateLicenseObject(parsed, email);
-    if (!result.valid) {
-      errText.textContent = result.reason;
-      errBox.classList.remove('hidden');
-      return;
-    }
-
-    await saveActiveLicense(parsed);
-    state.accessMode = 'license';
-    state.licenseStatus = { ...result, isTrial: false };
-    onSuccess(parsed, state.licenseStatus);
   }
 
   /* ------------------------------------------------------------------------
@@ -2514,9 +2673,10 @@
   }
 
   async function loadUserData() {
-    const [txs, evs, bds, settingsRec, notifiedRec] = await Promise.all([
+    const [txs, evs, gs, bds, settingsRec, notifiedRec] = await Promise.all([
       db.getAll('transactions'),
       db.getAll('events'),
+      db.getAll('goals'),
       db.getAll('budgets'),
       db.get('meta', 'settings'),
       db.get('meta', 'notifiedKeys')
@@ -2524,6 +2684,7 @@
 
     state.transactions = Array.isArray(txs) ? txs : [];
     state.events = Array.isArray(evs) ? evs : [];
+    state.goals = Array.isArray(gs) ? gs : [];
     state.budgets = { ...DEFAULT_BUDGETS };
     for (const b of bds || []) {
       if (b && CATEGORIES[b.category]) state.budgets[b.category] = Number(b.limitUsd) || 0;
@@ -2543,41 +2704,9 @@
     renderAll();
   }
 
-  function wireFileToTextarea(fileInputId, textareaId, emailInputId, nameHintId) {
-    const input = document.getElementById(fileInputId);
-    if (!input) return;
-    input.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || '');
-        document.getElementById(textareaId).value = text;
-        if (nameHintId) {
-          const hint = document.getElementById(nameHintId);
-          hint.textContent = `Archivo cargado: ${file.name}`;
-          hint.classList.remove('hidden');
-        }
-        try {
-          const parsed = JSON.parse(text);
-          const emailField = document.getElementById(emailInputId);
-          if (parsed && parsed.email && emailField && !emailField.value.trim()) {
-            emailField.value = parsed.email;
-          }
-        } catch (_err) { /* se valida al enviar */ }
-      };
-      reader.readAsText(file);
-      e.target.value = '';
-    });
-  }
-
   function bindEvents() {
-    // Pantalla de bienvenida
+    // Pantalla de bienvenida / ingreso local
     document.getElementById('welcome-enter-btn').addEventListener('click', async () => {
-      if (!state.licenseStatus || !state.licenseStatus.valid) {
-        showLicenseScreen(state.licenseStatus?.reason || 'Activa tu licencia JSON para continuar.', false);
-        return;
-      }
       if (!state.dataLoaded) await loadUserData();
       applyTheme(state.settings.theme);
       showAppShell();
@@ -2586,64 +2715,6 @@
       state.notifTimerId = setInterval(() => {
         if (document.visibilityState === 'visible') checkAndTriggerNotifications();
       }, 30 * 60 * 1000);
-    });
-
-    document.getElementById('welcome-license-btn').addEventListener('click', () => {
-      const canGoBack = Boolean(state.licenseStatus && state.licenseStatus.valid);
-      showLicenseScreen(
-        state.licenseStatus?.isTrial
-          ? `Puedes activar tu licencia ahora o continuar con tus ${formatActiveDaysText(state.licenseStatus.remainingDays)} de prueba.`
-          : '',
-        canGoBack
-      );
-    });
-
-    document.getElementById('license-back-btn').addEventListener('click', () => {
-      if (state.licenseStatus && state.licenseStatus.valid) {
-        showWelcomeScreen();
-      }
-    });
-
-    // Activación inicial
-    wireFileToTextarea('license-file-input', 'license-json-input', 'license-email-input', 'license-file-name');
-    document.getElementById('license-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      handleLicenseSubmit(
-        document.getElementById('license-json-input').value,
-        document.getElementById('license-email-input').value,
-        'license-error-box',
-        'license-error-text',
-        async (lic) => {
-          showToast(`¡Bienvenido${lic.name ? `, ${lic.name}` : ''}! Licencia activada.`, 'success');
-          if (!state.dataLoaded) await loadUserData();
-          applyTheme(state.settings.theme);
-          showAppShell();
-          handleUrlParams();
-        }
-      );
-    });
-
-    // Renovación desde Ajustes
-    wireFileToTextarea('renew-file-input', 'renew-json-input', 'renew-email-input', null);
-    document.getElementById('open-renew-license-btn').addEventListener('click', () => {
-      document.getElementById('renew-license-form').reset();
-      document.getElementById('renew-error-box').classList.add('hidden');
-      document.getElementById('renew-email-input').value = state.license?.email || '';
-      openModal('license-modal');
-    });
-    document.getElementById('renew-license-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      handleLicenseSubmit(
-        document.getElementById('renew-json-input').value,
-        document.getElementById('renew-email-input').value,
-        'renew-error-box',
-        'renew-error-text',
-        () => {
-          closeModal('license-modal');
-          showToast('Licencia actualizada correctamente.', 'success');
-          renderAll();
-        }
-      );
     });
 
     // Navegación inferior y enlaces data-nav
@@ -2671,6 +2742,49 @@
       if (paidBtn) {
         e.stopPropagation();
         toggleRecurringPaid(paidBtn.dataset.togglePaid, paidBtn.dataset.paidMonth);
+        return;
+      }
+
+      // Metas de ahorro
+      const addGoalBtn = e.target.closest('[data-add-goal]');
+      if (addGoalBtn) {
+        openGoalModal();
+        return;
+      }
+      const editGoalEl = e.target.closest('[data-edit-goal]');
+      if (editGoalEl) {
+        const goal = state.goals.find((g) => g.id === editGoalEl.dataset.editGoal);
+        if (goal) openGoalModal(goal);
+        return;
+      }
+      const contribBtn = e.target.closest('[data-add-contrib]');
+      if (contribBtn) {
+        openContributionModal(contribBtn.dataset.addContrib);
+        return;
+      }
+      const historyBtn = e.target.closest('[data-goal-history]');
+      if (historyBtn) {
+        openGoalHistory(historyBtn.dataset.goalHistory);
+        return;
+      }
+      const delContribBtn = e.target.closest('[data-delete-contrib]');
+      if (delContribBtn) {
+        const goalId = delContribBtn.dataset.contribGoal;
+        const contribId = delContribBtn.dataset.deleteContrib;
+        const goal = state.goals.find((g) => g.id === goalId);
+        if (!goal) return;
+        askConfirm('Eliminar abono', '¿Deseas eliminar este abono de la meta?', async () => {
+          goal.contributions = (goal.contributions || []).filter((c) => c.id !== contribId);
+          goal.updatedAt = new Date().toISOString();
+          await db.put('goals', { ...goal });
+          showToast('Abono eliminado.', 'info');
+          renderAll();
+          if (!document.getElementById('goal-history-modal').classList.contains('hidden')) {
+            openGoalHistory(goalId);
+          } else if (!document.getElementById('goal-contrib-modal').classList.contains('hidden')) {
+            closeModal('goal-contrib-modal');
+          }
+        }, 'Eliminar');
         return;
       }
 
@@ -2803,9 +2917,6 @@
       openModal('alerts-modal');
     });
 
-    // License warning banner
-    document.getElementById('license-warning-banner').addEventListener('click', () => switchTab('ajustes'));
-
     // Month navigators
     document.getElementById('dash-prev-month').addEventListener('click', () => shiftMonth(-1));
     document.getElementById('dash-next-month').addEventListener('click', () => shiftMonth(1));
@@ -2850,9 +2961,40 @@
         closeModal('quick-add-sheet');
         const q = btn.dataset.quick;
         if (q === 'expense' || q === 'income') openTxModal(null, q, getTodayLocalStr());
+        else if (q === 'goal') openGoalModal();
         else openEventModal(null, q, getTodayLocalStr());
       });
     });
+
+    // Metas: botón principal, formulario y abonos
+    const addGoalBtn = document.getElementById('add-goal-btn');
+    if (addGoalBtn) addGoalBtn.addEventListener('click', () => openGoalModal());
+    const goalForm = document.getElementById('goal-form');
+    if (goalForm) goalForm.addEventListener('submit', saveGoalFromForm);
+    const goalDeleteBtn = document.getElementById('goal-delete-btn');
+    if (goalDeleteBtn) {
+      goalDeleteBtn.addEventListener('click', () => {
+        const id = document.getElementById('goal-id').value;
+        if (!id) return;
+        const goal = state.goals.find((g) => g.id === id);
+        askConfirm('Eliminar meta', `¿Deseas eliminar la meta «${goal?.title || ''}» y todos sus abonos?`, async () => {
+          await db.delete('goals', id);
+          state.goals = state.goals.filter((g) => g.id !== id);
+          closeModal('goal-modal');
+          showToast('Meta eliminada.', 'info');
+          renderAll();
+        }, 'Eliminar');
+      });
+    }
+    const colorPicker = document.getElementById('goal-color-picker');
+    if (colorPicker) {
+      colorPicker.addEventListener('click', (e) => {
+        const swatch = e.target.closest('[data-goal-color]');
+        if (swatch) setGoalFormColor(swatch.dataset.goalColor);
+      });
+    }
+    const goalContribForm = document.getElementById('goal-contrib-form');
+    if (goalContribForm) goalContribForm.addEventListener('submit', saveContributionFromForm);
 
     // Day Sheet quick buttons
     document.getElementById('day-add-expense').addEventListener('click', () => openTxModal(null, 'expense', state.calSelectedDate));
@@ -2863,9 +3005,8 @@
     document.querySelectorAll('#tx-type-toggle button').forEach((btn) => {
       btn.addEventListener('click', () => setTxTypeUI(btn.dataset.txType));
     });
-    document.getElementById('tx-recurring').addEventListener('change', (e) => {
-      document.getElementById('tx-recurring-day-field').classList.toggle('hidden', !e.target.checked);
-    });
+    document.getElementById('tx-recurring').addEventListener('change', updateRecurrenceUI);
+    document.getElementById('tx-recurrence-type').addEventListener('change', updateRecurrenceUI);
     document.getElementById('tx-date').addEventListener('change', (e) => {
       const p = parseDateStr(e.target.value);
       if (p && !document.getElementById('tx-id').value) {
@@ -2929,11 +3070,23 @@
       const chosen = LATAM_CURRENCY_MAP[e.target.value];
       if (!chosen) return;
       document.getElementById('setting-local-code').value = chosen.symbol;
-      document.getElementById('setting-exchange-rate').value = chosen.defaultRate;
+      const rateInput = document.getElementById('setting-exchange-rate');
+      rateInput.value = formatPlainDecimal(chosen.defaultRate, 4);
+      rateInput.disabled = chosen.code === 'USD';
       const localOpt = document.querySelector('#setting-display-currency option[value="LOCAL"]');
       if (localOpt) localOpt.textContent = `${chosen.code} (${chosen.symbol})`;
       const rateLabel = document.getElementById('setting-rate-label');
-      if (rateLabel) rateLabel.textContent = `Tasa de cambio (1 USD = ? ${chosen.symbol})`;
+      if (rateLabel) {
+        rateLabel.textContent = chosen.code === 'USD'
+          ? 'Tasa de cambio (USD = 1)'
+          : `Tasa de cambio (1 USD = ? ${chosen.symbol})`;
+      }
+    });
+
+    document.getElementById('setting-show-secondary').addEventListener('change', async (e) => {
+      state.settings.showSecondary = Boolean(e.target.checked);
+      await db.put('meta', { key: 'settings', value: state.settings });
+      renderAll();
     });
 
     document.getElementById('save-currency-btn').addEventListener('click', async () => {
@@ -2945,7 +3098,7 @@
       const localCode = document.getElementById('setting-local-code').value.trim() || chosenInfo.symbol;
       const rate = localCurrency === 'USD'
         ? 1
-        : Number(document.getElementById('setting-exchange-rate').value);
+        : parseNumberInput(document.getElementById('setting-exchange-rate').value);
       const showSecondary = document.getElementById('setting-show-secondary').checked;
 
       if (!Number.isFinite(rate) || rate <= 0) {
@@ -2953,10 +3106,23 @@
         return;
       }
 
+      // Otras tasas personalizadas editadas en la lista
+      const customRates = { ...(state.settings.currencyRates || {}) };
+      document.querySelectorAll('#currency-rates-list [data-rate-currency]').forEach((input) => {
+        const code = input.dataset.rateCurrency;
+        const val = parseNumberInput(input.value);
+        if (isValidCurrencyCode(code) && code !== 'USD' && code !== localCurrency) {
+          if (Number.isFinite(val) && val > 0) customRates[code] = val;
+          else delete customRates[code];
+        }
+      });
+
       state.settings.localCurrency = localCurrency;
       state.settings.displayCurrency = displayCurrency;
       state.settings.localCode = localCode;
       state.settings.exchangeRate = rate;
+      state.settings.currencyRates = customRates;
+      state.settings.showSecondary = showSecondary;
       state.settings.secondaryCurrency = document.getElementById('setting-secondary-currency').value;
       await db.put('meta', { key: 'settings', value: state.settings });
       syncCurrencyOptionLabels();
@@ -2970,7 +3136,8 @@
       const rate = Number(state.settings.exchangeRate) || 1;
       for (const cat of Object.keys(CATEGORIES)) {
         const input = document.getElementById(`budget-input-${cat}`);
-        const raw = Number(input?.value) || 0;
+        const parsed = parseNumberInput(input?.value);
+        const raw = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
         const usdLimit = raw > 0 ? Number(toUsdBase(raw, cur, rate).toFixed(6)) : 0;
         state.budgets[cat] = usdLimit;
         await db.put('budgets', { category: cat, limitUsd: usdLimit });
@@ -3008,11 +3175,10 @@
       }
     });
 
-    ['setting-notif-bills', 'setting-notif-events', 'setting-notif-license'].forEach((id) => {
+    ['setting-notif-bills', 'setting-notif-events'].forEach((id) => {
       document.getElementById(id).addEventListener('change', async () => {
         state.settings.notifBills = document.getElementById('setting-notif-bills').checked;
         state.settings.notifEvents = document.getElementById('setting-notif-events').checked;
-        state.settings.notifLicense = document.getElementById('setting-notif-license').checked;
         await db.put('meta', { key: 'settings', value: state.settings });
         checkAndTriggerNotifications();
       });
@@ -3032,7 +3198,7 @@
     document.getElementById('backup-replace-btn').addEventListener('click', () => {
       askConfirm(
         'Reemplazar datos actuales',
-        'Esto reemplazará tus movimientos, presupuestos y fechas por el contenido del respaldo. Tu licencia permanecerá activa.',
+        'Esto reemplazará tus movimientos, metas de ahorro, presupuestos y fechas por el contenido del respaldo.',
         () => applyBackup('replace'),
         'Reemplazar'
       );
@@ -3047,17 +3213,19 @@
       });
     });
 
-    // Settings: Clear data (keeps license)
+    // Settings: Clear data
     document.getElementById('clear-data-btn').addEventListener('click', () => {
       askConfirm(
         'Borrar todos mis datos',
-        'Se eliminarán todos tus movimientos, presupuestos, cumpleaños y fechas importantes. Tu licencia activa NO se borrará.',
+        'Se eliminarán todos tus movimientos, metas de ahorro, presupuestos, cumpleaños y fechas importantes de este dispositivo.',
         async () => {
           await db.clearStore('transactions');
           await db.clearStore('events');
+          await db.clearStore('goals');
           await db.clearStore('budgets');
           state.transactions = [];
           state.events = [];
+          state.goals = [];
           state.budgets = { ...DEFAULT_BUDGETS };
           state.settings.demoDismissed = false;
           await db.put('meta', { key: 'settings', value: state.settings });
@@ -3108,15 +3276,10 @@
       if (state.settings.theme === 'auto') applyTheme('auto');
     });
 
-    // Revalidar licencia o prueba y alertas al reactivar la app
+    // Alertas al reactivar la app
     document.addEventListener('visibilitychange', async () => {
       if (document.visibilityState === 'visible') {
-        const res = await evaluateCurrentAccess();
-        if (!res.valid) {
-          showLicenseScreen(res.reason, false);
-        } else if (!document.getElementById('welcome-screen').classList.contains('hidden')) {
-          showWelcomeScreen();
-        } else if (!document.getElementById('app-shell').classList.contains('hidden')) {
+        if (!document.getElementById('app-shell').classList.contains('hidden')) {
           renderHeader();
           checkAndTriggerNotifications();
         }
@@ -3198,22 +3361,15 @@
     await loadUserData();
     applyTheme(state.settings.theme);
 
-    const status = await evaluateCurrentAccess();
-    if (!status.valid) {
-      showLicenseScreen(status.reason, false);
-      return;
-    }
-
-    // Pantalla de bienvenida por defecto mostrando días activos y acceso a licencia
+    // Pantalla de bienvenida / ingreso local
     showWelcomeScreen();
   }
 
   // Exposición útil para depuración y pruebas
   window.Respiro = {
-    verifySignature,
-    validateLicenseObject,
-    canonicalLicensePayload,
-    LICENSE_CONFIG
+    parseNumberInput,
+    formatCurrencyValue,
+    formatNumber
   };
 
   if (document.readyState === 'loading') {

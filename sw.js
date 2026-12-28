@@ -1,5 +1,5 @@
 /* Respiro PWA — Service Worker (offline-first + local notifications) */
-const CACHE_NAME = 'respiro-cache-v4';
+const CACHE_NAME = 'respiro-cache-v5';
 
 const APP_SHELL = [
   './',

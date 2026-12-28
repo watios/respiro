@@ -657,7 +657,7 @@ textarea {
   line-height: 1.4;
 }
 
-#tx-notes, #event-notes {
+#tx-notes, #event-notes, #goal-notes {
   font-family: var(--font);
   font-size: 14px;
 }
@@ -1642,7 +1642,7 @@ input:focus, select:focus, textarea:focus {
   width: 100%;
   max-width: var(--shell-max);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   height: calc(var(--nav-h) + var(--safe-bottom));
   padding: 6px 6px var(--safe-bottom);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
@@ -1804,6 +1804,26 @@ input:focus, select:focus, textarea:focus {
 .quick-icon.income { background: #10b981; }
 .quick-icon.birthday { background: #ec4899; }
 .quick-icon.important { background: #0891b2; }
+.quick-icon.goal { background: #7c3aed; }
+
+.quick-option.quick-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 12px 14px;
+  gap: 12px;
+}
+
+.quick-option.quick-wide .quick-icon {
+  margin-bottom: 0;
+}
+
+.quick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 
 .day-quick-actions {
   display: grid;
@@ -1878,6 +1898,353 @@ input:focus, select:focus, textarea:focus {
 @keyframes toastIn {
   from { opacity: 0; transform: translateY(-10px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ==========================================================================
+   Recurrence Fields
+   ========================================================================== */
+.recurrence-box {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.recurrence-box .field > span {
+  font-size: 12.5px;
+}
+
+.form-grid-2.single {
+  grid-template-columns: 1fr;
+}
+
+/* ==========================================================================
+   Credit / About
+   ========================================================================== */
+.credit-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.credit-line a {
+  color: var(--text-muted);
+  text-decoration: none;
+  border-bottom: 1px dotted color-mix(in srgb, var(--text-muted) 55%, transparent);
+  transition: color 0.15s ease;
+}
+
+.credit-line a:hover {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.credit-line strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.credit-sep {
+  opacity: 0.55;
+}
+
+.welcome-credit {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+
+.welcome-privacy {
+  text-align: center;
+}
+
+.credit-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.credit-block strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.credit-block a {
+  color: var(--primary);
+  text-decoration: none;
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.credit-block a:hover {
+  text-decoration: underline;
+}
+
+/* ==========================================================================
+   Currency Rates Editor
+   ========================================================================== */
+.rates-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-alt);
+  border-radius: 12px;
+  padding: 8px 11px;
+}
+
+.rate-currency {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.rate-currency strong {
+  font-size: 13.5px;
+}
+
+.rate-currency small {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+
+.rate-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rate-input-wrap input {
+  width: 96px;
+  padding: 7px 9px;
+  text-align: right;
+}
+
+/* ==========================================================================
+   Metas de ahorro
+   ========================================================================== */
+.metas-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.section-title {
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.metas-summary-card {
+  gap: 10px;
+}
+
+.metas-summary-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.metas-summary-top > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.metas-total {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.metas-summary-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.goal-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.goal-card.goal-done {
+  border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+  background: color-mix(in srgb, var(--ok-soft) 35%, var(--surface));
+}
+
+.goal-card-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.goal-icon-bg {
+  font-size: 19px;
+}
+
+.goal-amounts {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.goal-amounts strong {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.goal-remaining {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.goal-remaining.done {
+  color: var(--ok);
+}
+
+.goal-suggestion {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-radius: 9px;
+  padding: 6px 9px;
+}
+
+.goal-notes-text {
+  overflow-wrap: anywhere;
+}
+
+.goal-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.goal-card-actions .btn-link {
+  margin-left: auto;
+}
+
+.dash-goal-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  background: var(--surface-alt);
+  border-radius: 13px;
+}
+
+.dash-goal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.dash-goal-row .goal-mini-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.dash-goal-row .goal-mini-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dash-goal-row .goal-mini-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.dash-goal-row .goal-mini-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-goal-row .goal-mini-pct {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.color-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 2px var(--surface);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.color-swatch.active {
+  border-color: var(--text);
+  transform: scale(1.08);
 }
 
 /* Desktop Comfort Enhancements */
